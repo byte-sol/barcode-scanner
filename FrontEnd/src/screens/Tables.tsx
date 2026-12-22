@@ -38,7 +38,9 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [applied, setApplied] = useState<Record<string, string>>({})
-  const [filterOpen, setFilterOpen] = useState(false)
+  // null means "whatever the filters say": the panel is closed when none are
+  // set and open when some are, until the button is tapped and decides.
+  const [panelChoice, setPanelChoice] = useState<boolean | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [listError, setListError] = useState('')
   const [version, setVersion] = useState(0)
@@ -58,6 +60,10 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
   const tableTotal = loaded?.key === key ? loaded.tableTotal : 0
   const hidden = Math.max(tableTotal - total, 0)
   const filterCount = Object.values(filters).filter((value) => value.trim() !== '').length
+  // The panel starts closed so the grid keeps the screen, opens itself once a
+  // filter is in place, and the button's badge still says how many are active
+  // after it is closed again.
+  const filterOpen = panelChoice ?? filterCount > 0
 
   useEffect(() => {
     api
@@ -327,7 +333,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
           open={filterOpen}
           values={filters}
           count={filterCount}
-          onToggle={() => setFilterOpen((open) => !open)}
+          onToggle={() => setPanelChoice(!filterOpen)}
           onChange={setFilter}
           onClear={clearFilters}
         />

@@ -124,7 +124,17 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
+// clientIP is the address the rate limiter counts. The API has no published
+// port, so the only thing that can reach it is Caddy, which sets
+// X-Forwarded-For; without reading that, every login on the internet would share
+// Caddy's address and one busy shop would lock everybody out.
 func clientIP(r *http.Request) string {
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		if first != "" {
+			return first
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

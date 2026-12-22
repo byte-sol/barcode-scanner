@@ -32,7 +32,9 @@ go run ./cmd/server
 ```
 
 The server applies any migration that has not run yet, then listens on `:8080`.
-`GET /health` answers when the database is reachable.
+`GET /health` answers when the database is reachable. `LOGIN_ATTEMPTS_PER_MINUTE`
+defaults to 10; the limit is counted per client address, read from the
+`X-Forwarded-For` header Caddy sets.
 
 ## Tests
 

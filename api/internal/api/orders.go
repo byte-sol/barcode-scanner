@@ -313,7 +313,6 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		from:       from,
 		to:         to,
 		userID:     acct.ID,
-		withUser:   true,
 	}
 	orders, err := s.queryOrders(r.Context(), filter)
 	if err != nil {
@@ -338,8 +337,7 @@ type listFilter struct {
 	from, to   time.Time
 	userID     string
 	billStatus string
-	withUser   bool // carry the creator on each row
-	page       int  // 0 means no paging
+	page       int // 0 means no paging
 	pageSize   int
 }
 

@@ -32,7 +32,6 @@ func (s *Server) handleAdminOrders(w http.ResponseWriter, r *http.Request) {
 		to:         to,
 		userID:     strings.TrimSpace(query.Get("userId")),
 		billStatus: strings.TrimSpace(query.Get("billStatus")),
-		withUser:   true,
 	}
 	filter.page, filter.pageSize = pageParams(r)
 

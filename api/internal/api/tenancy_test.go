@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"testing"
 )
@@ -109,6 +110,50 @@ func TestAdminsManageTheWholeCompanyUsersManageTheirOwn(t *testing.T) {
 	// The admin can delete it too.
 	if status, body := call(t, http.MethodDelete, "/api/orders/"+id, boss, nil); status != http.StatusNoContent {
 		t.Fatalf("admin delete: %d %v", status, body)
+	}
+}
+
+func TestAdminOrdersTotalsCoverAllPages(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "boss", "password123", "admin")
+	admin := login(t, "boss", "password123")
+
+	ctx := context.Background()
+	if _, err := testDatabase.Pool.Exec(ctx, `
+		INSERT INTO orders (company_key, order_number, client_ref, customer_name,
+		                    customer_phone, customer_address, created_at, updated_at)
+		SELECT 'SHOP000001', n, gen_random_uuid(), 'Customer ' || n,
+		       '9876543210', 'Address', '2026-12-22 12:00:00+05:30', '2026-12-22 12:00:00+05:30'
+		  FROM generate_series(1, 51) AS n`); err != nil {
+		t.Fatalf("seed orders: %v", err)
+	}
+	if _, err := testDatabase.Pool.Exec(ctx, `
+		INSERT INTO order_users (order_id, user_id, company_key, created_date, created_time)
+		SELECT id, (SELECT id FROM users WHERE username = 'boss'), company_key,
+		       DATE '2026-12-22', TIME '12:00'
+		  FROM orders WHERE company_key = 'SHOP000001'`); err != nil {
+		t.Fatalf("seed order creators: %v", err)
+	}
+	if _, err := testDatabase.Pool.Exec(ctx, `
+		INSERT INTO order_items (order_id, company_key, barcode, quantity, rate)
+		SELECT id, company_key, 'barcode-' || order_number, 1, order_number::numeric
+		  FROM orders WHERE company_key = 'SHOP000001'`); err != nil {
+		t.Fatalf("seed order items: %v", err)
+	}
+
+	status, listing := call(t, http.MethodGet, "/api/admin/orders?date=2026-12-22", admin, nil)
+	if status != http.StatusOK {
+		t.Fatalf("admin list: %d %v", status, listing)
+	}
+	orders, _ := listing["orders"].([]any)
+	if listing["page"] != float64(1) || listing["pageSize"] != float64(50) ||
+		listing["total"] != float64(51) || len(orders) != 50 {
+		t.Fatalf("admin page fields: %v, returned %d orders", listing, len(orders))
+	}
+	totals, _ := listing["totals"].(map[string]any)
+	if totals == nil || totals["orders"] != float64(51) || totals["totalValue"] != "1326.00" {
+		t.Fatalf("admin day totals: %v, wanted {orders: 51, totalValue: 1326.00}", totals)
 	}
 }
 

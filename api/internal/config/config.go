@@ -20,6 +20,10 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	if err := loadDotEnv(".env"); err != nil {
+		return Config{}, err
+	}
+
 	c := Config{
 		Addr:          env("ADDR", ":8080"),
 		DatabaseURL:   env("DATABASE_URL", ""),
@@ -34,10 +38,10 @@ func Load() (Config, error) {
 		}
 	}
 	if c.DatabaseURL == "" {
-		return c, fmt.Errorf("DATABASE_URL is required")
+		return c, fmt.Errorf("DATABASE_URL is required; set it in the .env file or environment")
 	}
 	if len(c.JWTSecret) < 32 {
-		return c, fmt.Errorf("JWT_SECRET must be at least 32 characters")
+		return c, fmt.Errorf("JWT_SECRET must be at least 32 characters; set it in the .env file or environment")
 	}
 	return c, nil
 }

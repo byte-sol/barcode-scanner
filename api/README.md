@@ -21,11 +21,13 @@ migrations        plain SQL, applied in file-name order on startup
 
 ## Run it locally
 
+From the repository root, copy the example settings file and fill in your local values:
+
 ```sh
+cp api/.env.example api/.env
+# Edit api/.env and set DATABASE_URL and JWT_SECRET.
+cd api
 createdb pos
-export DATABASE_URL='postgres://localhost/pos?sslmode=disable'
-export JWT_SECRET='at-least-32-characters-of-random-text'
-export ALLOWED_ORIGINS='http://localhost:5173'
 
 go run ./cmd/seed   # SUPERADMIN_USERNAME=owner SUPERADMIN_PASSWORD=... go run ./cmd/seed
 go run ./cmd/server

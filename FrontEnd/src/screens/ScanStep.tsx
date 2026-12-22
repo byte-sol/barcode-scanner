@@ -221,7 +221,7 @@ export function ScanStep({
 
       <main className="flex-1 pb-52">
         <div className="relative">
-          <Camera onScan={handleScan} />
+          <Camera onScan={handleScan} hideHint={lastAddedItem !== undefined} />
 
           {/* Over the camera rather than under it in the flow, so the fields
               below never move while the assistant is working. */}

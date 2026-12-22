@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 type CameraState = 'starting' | 'on' | 'blocked' | 'unsupported' | 'failed'
 
-export function Camera({ onScan }: { onScan: (code: string) => void }) {
+export function Camera({ onScan, hideHint = false }: { onScan: (code: string) => void; hideHint?: boolean }) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const onScanRef = useRef(onScan)
   const activeRef = useRef(true)
@@ -204,9 +204,11 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <div className="h-24 w-3/4 border border-white/60 ring-1 ring-black/40" />
           </div>
-          <p className="absolute inset-x-2 bottom-2 mx-auto w-fit rounded bg-black/70 px-2 py-1 text-center text-label text-white" aria-live="polite">
-            {showManualHint ? 'Try moving closer, or type the barcode below.' : 'Hold the barcode inside the frame'}
-          </p>
+          {hideHint ? null : (
+            <p className="absolute inset-x-2 bottom-2 mx-auto w-fit rounded bg-black/70 px-2 py-1 text-center text-label text-white" aria-live="polite">
+              {showManualHint ? 'Try moving closer, or type the barcode below.' : 'Hold the barcode inside the frame'}
+            </p>
+          )}
         </>
       ) : (
         <div className="absolute inset-0 grid place-items-center px-6 pb-14 text-center">

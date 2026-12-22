@@ -47,13 +47,14 @@ func TestCreateCompanyWithItsFirstAdmin(t *testing.T) {
 	}
 }
 
-// The key is validated by the API and again by the database.
-func TestCreateCompanyRejectsBadKeys(t *testing.T) {
+// The key is validated by the API and again by the database: one to ten
+// characters of A to Z and 0 to 9, and nothing else.
+func TestCreateCompanyChecksItsKey(t *testing.T) {
 	reset(t)
 	createSuperadmin(t, "owner", "password123")
 	owner := login(t, "owner", "password123")
 
-	badKeys := []string{"SHORT", "SHOP00000!", "TOOLONGKEY1"}
+	badKeys := []string{"", "   ", "AB-CD", "TOOLONGKEY1"}
 	for _, key := range badKeys {
 		status, body := call(t, http.MethodPost, "/api/superadmin/companies", owner, map[string]any{
 			"companyKey": key, "name": "X",
@@ -64,17 +65,29 @@ func TestCreateCompanyRejectsBadKeys(t *testing.T) {
 		}
 	}
 
-	// A taken key is a conflict, not a silent overwrite.
-	makeCompany := func(key string) (int, map[string]any) {
+	// Lower case is accepted and stored as capitals; one character and ten
+	// characters are both good keys.
+	create := func(key, username string) (int, map[string]any) {
 		return call(t, http.MethodPost, "/api/superadmin/companies", owner, map[string]any{
 			"companyKey": key, "name": "X",
-			"admin": map[string]any{"fullName": "A", "username": "u" + key[4:], "password": "password123"},
+			"admin": map[string]any{"fullName": "A", "username": username, "password": "password123"},
 		})
 	}
-	if status, body := makeCompany("SHOP000004"); status != http.StatusCreated {
-		t.Fatalf("create: %d %v", status, body)
+	if status, body := create("A", "shortkeyadmin"); status != http.StatusCreated {
+		t.Fatalf("a one-character key: %d %v", status, body)
 	}
-	if status, body := makeCompany("SHOP000004"); status != http.StatusConflict {
+	if status, body := create("shop", "lowercaseadmin"); status != http.StatusCreated {
+		t.Fatalf("a lower case key: %d %v", status, body)
+	}
+	if status, body := create("SHOP", "secondloweradmin"); status != http.StatusConflict {
+		t.Fatalf("a lower case key was not stored as capitals: %d %v", status, body)
+	}
+	if status, body := create("SHOP000004", "longkeyadmin"); status != http.StatusCreated {
+		t.Fatalf("a ten-character key: %d %v", status, body)
+	}
+
+	// A taken key is a conflict, not a silent overwrite.
+	if status, body := create("SHOP000004", "secondadmin"); status != http.StatusConflict {
 		t.Fatalf("duplicate key: %d %v", status, body)
 	}
 }

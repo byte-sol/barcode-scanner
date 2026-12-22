@@ -38,6 +38,12 @@ func (s *Server) handleCreateCompany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.ToUpper(strings.TrimSpace(req.CompanyKey))
+	// The column is VARCHAR(10), so a longer key is refused here instead of
+	// coming back from the database as an internal error.
+	if len(key) > 10 {
+		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key is at most 10 characters of A-Z and 0-9")
+		return
+	}
 	if !companyKeyPattern.MatchString(key) {
 		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key must contain one or more characters of A-Z and 0-9")
 		return

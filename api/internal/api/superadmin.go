@@ -13,7 +13,7 @@ import (
 	"github.com/byte-sol/barcode-scanner/api/internal/db"
 )
 
-var companyKeyPattern = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+var companyKeyPattern = regexp.MustCompile(`^[A-Z0-9]+$`)
 
 type createCompanyRequest struct {
 	CompanyKey string `json:"companyKey"`
@@ -39,7 +39,7 @@ func (s *Server) handleCreateCompany(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.ToUpper(strings.TrimSpace(req.CompanyKey))
 	if !companyKeyPattern.MatchString(key) {
-		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key is exactly 10 characters of A-Z and 0-9")
+		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key must contain one or more characters of A-Z and 0-9")
 		return
 	}
 	if strings.TrimSpace(req.Name) == "" {
@@ -82,7 +82,7 @@ func (s *Server) handleCreateCompany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if db.IsCheck(err) {
-		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key is exactly 10 characters of A-Z and 0-9")
+		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key must contain one or more characters of A-Z and 0-9")
 		return
 	}
 	if err != nil {

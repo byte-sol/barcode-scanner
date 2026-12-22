@@ -1,3 +1,4 @@
+import type { BarcodeFormat as Format, DecodeHintType as Hint } from '@zxing/library'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 // The camera is the way a barcode gets in, but it is never the only way: if the
@@ -19,7 +20,7 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
   }, [onScan])
 
   const [state, setState] = useState<CameraState>('starting')
-  const [mode, setMode] = useState<'native' | 'library' | ''>('')
+  const [showManualHint, setShowManualHint] = useState(false)
 
   const startCamera = useCallback(async () => {
     cleanupRef.current?.()
@@ -33,13 +34,32 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
     }
 
     setState('starting')
+    setShowManualHint(false)
 
+    const facingMode = { ideal: 'environment' }
     let stream: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false,
-      })
+      const supported = navigator.mediaDevices.getSupportedConstraints?.() as
+        | (MediaTrackSupportedConstraints & { focusMode?: boolean })
+        | undefined
+      const continuousFocus: MediaTrackConstraintSet & { focusMode: string } = { focusMode: 'continuous' }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            ...(supported?.focusMode ? { advanced: [continuousFocus] } : {}),
+          },
+          audio: false,
+        })
+      } catch (error) {
+        if (isStale()) return
+        if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError')) {
+          throw error
+        }
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false })
+      }
     } catch {
       if (!isStale()) setState('blocked')
       return
@@ -52,12 +72,15 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
     }
 
     let timer: number | undefined
+    let hintTimer: number | undefined
     let controls: { stop: () => void } | null = null
-    cleanupRef.current = () => {
-      if (timer) window.clearInterval(timer)
+    const cleanup = () => {
+      window.clearInterval(timer)
+      window.clearTimeout(hintTimer)
       controls?.stop()
       stream.getTracks().forEach((track) => track.stop())
     }
+    cleanupRef.current = cleanup
 
     video.srcObject = stream
     try {
@@ -66,56 +89,86 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
       // A refused autoplay is not fatal: the stream is already attached.
     }
 
-    if (isStale()) {
-      cleanupRef.current?.()
-      cleanupRef.current = null
-      return
-    }
+    if (isStale()) return
 
+    let detector: BarcodeDetectorInstance | undefined
     if ('BarcodeDetector' in window) {
-      // Chrome on Android ships the native detector, so nothing is downloaded.
-      const supported = await BarcodeDetector.getSupportedFormats()
-      const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'].filter((format) =>
-        supported.includes(format),
-      )
-      if (isStale()) {
-        cleanupRef.current?.()
-        cleanupRef.current = null
-        return
+      try {
+        const supported = await BarcodeDetector.getSupportedFormats()
+        const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code']
+          .filter((format) => supported.includes(format))
+        if (formats.length) detector = new BarcodeDetector({ formats })
+      } catch {
+        // Try the library if the browser advertises a detector but cannot start it.
       }
-      const detector = new BarcodeDetector({ formats })
-      setMode('native')
-      timer = window.setInterval(() => {
-        const element = videoRef.current
-        if (!element) return
-        detector
-          .detect(element)
-          .then((codes) => {
-            const value = codes[0]?.rawValue
-            if (value) onScanRef.current(value)
-          })
-          .catch(() => {})
+    }
+    if (isStale()) return
+
+    if (detector) {
+      let scanning = false
+      timer = window.setInterval(async () => {
+        if (scanning || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
+        scanning = true
+        try {
+          const codes = await detector.detect(video)
+          const value = codes[0]?.rawValue
+          if (value && !isStale()) onScanRef.current(value)
+        } catch {
+          // Keep scanning after a failed frame.
+        } finally {
+          scanning = false
+        }
       }, 250)
     } else {
-      // Safari and Firefox: a decoding library, loaded only when it is needed.
       try {
-        const { BrowserMultiFormatReader } = await import('@zxing/browser')
-        if (isStale()) {
-          cleanupRef.current?.()
-          cleanupRef.current = null
-          return
+        const [
+          { BrowserMultiFormatReader, HTMLCanvasElementLuminanceSource },
+          { BarcodeFormat, BinaryBitmap, DecodeHintType, HybridBinarizer, NotFoundException },
+        ] = await Promise.all([import('@zxing/browser'), import('@zxing/library')])
+        if (isStale()) return
+
+        const hints = new Map<Hint, Format[] | boolean>([
+          [DecodeHintType.POSSIBLE_FORMATS, [
+            BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
+            BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.ITF, BarcodeFormat.QR_CODE,
+          ]],
+          [DecodeHintType.TRY_HARDER, true],
+        ])
+
+        // ZXing JS has no ALSO_INVERTED hint. Retry a missed frame with light and dark swapped.
+        class CameraReader extends BrowserMultiFormatReader {
+          override decodeFromCanvas(canvas: HTMLCanvasElement) {
+            const source = new HTMLCanvasElementLuminanceSource(canvas)
+            try {
+              return this.decodeBitmap(new BinaryBitmap(new HybridBinarizer(source)))
+            } catch (error) {
+              if (!(error instanceof NotFoundException)) throw error
+              const inverted = new HTMLCanvasElementLuminanceSource(canvas).invert()
+              return this.decodeBitmap(new BinaryBitmap(new HybridBinarizer(inverted)))
+            }
+          }
         }
-        const reader = new BrowserMultiFormatReader()
+
+        const reader = new CameraReader(hints)
+        hintTimer = window.setTimeout(() => {
+          if (!isStale()) setShowManualHint(true)
+        }, 8000)
         controls = await reader.decodeFromVideoElement(video, (result) => {
-          if (result) onScanRef.current(result.getText())
+          if (!result || isStale()) return
+          window.clearTimeout(hintTimer)
+          setShowManualHint(false)
+          onScanRef.current(result.getText())
         })
         if (isStale()) {
           controls.stop()
           return
         }
-        setMode('library')
       } catch {
-        if (!isStale()) setState('failed')
+        if (!isStale()) {
+          cleanup()
+          cleanupRef.current = null
+          setState('failed')
+        }
         return
       }
     }
@@ -149,10 +202,10 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
       {state === 'on' ? (
         <>
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
-            <div className="h-24 w-3/4 border border-white/60" />
+            <div className="h-24 w-3/4 border border-white/60 ring-1 ring-black/40" />
           </div>
-          <p className="absolute inset-x-0 bottom-2 text-center text-label text-white/60">
-            {mode === 'native' ? 'Hold the barcode inside the frame' : 'Hold the barcode inside the frame'}
+          <p className="absolute inset-x-2 bottom-2 mx-auto w-fit rounded bg-black/70 px-2 py-1 text-center text-label text-white" aria-live="polite">
+            {showManualHint ? 'Try moving closer, or type the barcode below.' : 'Hold the barcode inside the frame'}
           </p>
         </>
       ) : (

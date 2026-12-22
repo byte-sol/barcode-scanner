@@ -1,0 +1,134 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+)
+
+// Company A can do nothing with company B's order. The answer is 404, the same
+// answer a missing order gets, so the API never confirms that the order exists.
+func TestAnotherCompanysOrderIsNotFound(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createCompany(t, "SHOP000002", "Verma Traders")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	createUser(t, "SHOP000002", "neha", "password123", "admin")
+	tokenA := login(t, "ravi", "password123")
+	tokenB := login(t, "neha", "password123")
+
+	status, created := call(t, http.MethodPost, "/api/orders", tokenA, orderBody(uuid("ten01"), "890"))
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	id := created["id"].(string)
+
+	checks := []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodGet, "/api/orders/" + id, nil},
+		{http.MethodPut, "/api/orders/" + id, map[string]any{
+			"customer": map[string]any{"name": "X", "phone": "1", "address": "y"},
+			"items":    []map[string]any{{"barcode": "1", "quantity": 1, "rate": 1}},
+		}},
+		{http.MethodDelete, "/api/orders/" + id, nil},
+		{http.MethodPut, "/api/orders/" + id + "/bill", map[string]any{"billNumber": "1", "billAmount": 10}},
+	}
+	for _, check := range checks {
+		status, body := call(t, check.method, check.path, tokenB, check.body)
+		if status != http.StatusNotFound || errorCode(body) != "NOT_FOUND" {
+			t.Fatalf("company B %s %s: got %d %s, wanted 404 NOT_FOUND (%v)",
+				check.method, check.path, status, errorCode(body), body)
+		}
+	}
+
+	// And company B's admin list never mentions it.
+	status, listing := call(t, http.MethodGet, "/api/admin/orders", tokenB, nil)
+	if status != http.StatusOK {
+		t.Fatalf("admin list: %d %v", status, listing)
+	}
+	if orders, _ := listing["orders"].([]any); len(orders) != 0 {
+		t.Fatalf("company B's admin list showed %d orders from company A", len(orders))
+	}
+}
+
+// Inside one company an admin may edit and delete any order, while a plain user
+// is limited to the orders they created.
+func TestAdminsManageTheWholeCompanyUsersManageTheirOwn(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	createUser(t, "SHOP000001", "neha", "password123", "user")
+	createUser(t, "SHOP000001", "boss", "password123", "admin")
+	ravi := login(t, "ravi", "password123")
+	neha := login(t, "neha", "password123")
+	boss := login(t, "boss", "password123")
+
+	status, created := call(t, http.MethodPost, "/api/orders", ravi, orderBody(uuid("admin01"), "890"))
+	if status != http.StatusCreated {
+		t.Fatalf("ravi create: %d %v", status, created)
+	}
+	id := created["id"].(string)
+
+	// Another user of the same company cannot touch it.
+	if status, body := call(t, http.MethodGet, "/api/orders/"+id, neha, nil); status != http.StatusNotFound {
+		t.Fatalf("a colleague read ravi's order: %d %v", status, body)
+	}
+	if status, body := call(t, http.MethodDelete, "/api/orders/"+id, neha, nil); status != http.StatusNotFound {
+		t.Fatalf("a colleague deleted ravi's order: %d %v", status, body)
+	}
+
+	// The admin can read and edit it.
+	if status, body := call(t, http.MethodGet, "/api/orders/"+id, boss, nil); status != http.StatusOK {
+		t.Fatalf("admin read: %d %v", status, body)
+	}
+	status, updated := call(t, http.MethodPut, "/api/orders/"+id, boss, map[string]any{
+		"customer": map[string]any{"name": "Ravi Kumar", "phone": "98765", "address": "Edited by admin"},
+		"items":    []map[string]any{{"barcode": "890", "quantity": 4, "rate": 25}},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("admin edit: %d %v", status, updated)
+	}
+
+	// The admin list carries who created each order.
+	status, listing := call(t, http.MethodGet, "/api/admin/orders", boss, nil)
+	if status != http.StatusOK {
+		t.Fatalf("admin list: %d %v", status, listing)
+	}
+	orders, _ := listing["orders"].([]any)
+	if len(orders) != 1 {
+		t.Fatalf("admin list: %v", listing)
+	}
+	row, _ := orders[0].(map[string]any)
+	creator, _ := row["createdBy"].(map[string]any)
+	if creator == nil || creator["fullName"] == nil {
+		t.Fatalf("the admin row has no creator: %v", row)
+	}
+
+	// The admin can delete it too.
+	if status, body := call(t, http.MethodDelete, "/api/orders/"+id, boss, nil); status != http.StatusNoContent {
+		t.Fatalf("admin delete: %d %v", status, body)
+	}
+}
+
+// A user cannot reach the admin endpoints, and a superadmin cannot use the shop
+// endpoints.
+func TestRoleGuards(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	createSuperadmin(t, "owner", "password123")
+	ravi := login(t, "ravi", "password123")
+	owner := login(t, "owner", "password123")
+
+	if status, body := call(t, http.MethodGet, "/api/admin/users", ravi, nil); status != http.StatusForbidden {
+		t.Fatalf("a user reached the admin list: %d %v", status, body)
+	}
+	if status, body := call(t, http.MethodGet, "/api/orders", owner, nil); status != http.StatusForbidden {
+		t.Fatalf("a superadmin used the shop list: %d %v", status, body)
+	}
+	if status, body := call(t, http.MethodGet, "/api/superadmin/tables", ravi, nil); status != http.StatusForbidden {
+		t.Fatalf("a user reached the table browser: %d %v", status, body)
+	}
+}

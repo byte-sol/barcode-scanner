@@ -1,0 +1,109 @@
+package api
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// The ten-character company key is the tenancy root, so the database itself
+// refuses anything that is not ten characters of A to Z and 0 to 9.
+func TestCompanyKeyMustBeTenUppercaseCharacters(t *testing.T) {
+	reset(t)
+	ctx := context.Background()
+
+	bad := map[string]string{
+		"SHORT":      "four characters",
+		"shop000001": "lower case",
+		"SHOP00000!": "a symbol",
+	}
+	for key, why := range bad {
+		_, err := testDatabase.Pool.Exec(ctx,
+			`INSERT INTO companies (company_key, name) VALUES ($1, 'x')`, key)
+		if err == nil {
+			t.Fatalf("the database accepted %q (%s)", key, why)
+		}
+		if !strings.Contains(err.Error(), "companies_key_format") {
+			t.Fatalf("%q was refused by the wrong rule: %v", key, err)
+		}
+	}
+
+	// Eleven characters never even reach the CHECK: the column is VARCHAR(10).
+	if _, err := testDatabase.Pool.Exec(ctx,
+		`INSERT INTO companies (company_key, name) VALUES ('SHOP0000001', 'x')`); err == nil {
+		t.Fatal("an eleven-character key was accepted")
+	}
+
+	if _, err := testDatabase.Pool.Exec(ctx,
+		`INSERT INTO companies (company_key, name) VALUES ('SHOP000001', 'Sharma Kirana')`); err != nil {
+		t.Fatalf("a valid key was refused: %v", err)
+	}
+}
+
+// The trigger is the guarantee that a tenant never changes its key, not only the
+// API's refusal to accept one.
+func TestCompanyKeyCannotBeUpdated(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+
+	_, err := testDatabase.Pool.Exec(context.Background(),
+		`UPDATE companies SET company_key = 'SHOP000009' WHERE company_key = 'SHOP000001'`)
+	if err == nil {
+		t.Fatal("the trigger let the company key change")
+	}
+	if !strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("refused by something else: %v", err)
+	}
+
+	// The name still updates normally.
+	if _, err := testDatabase.Pool.Exec(context.Background(),
+		`UPDATE companies SET name = 'Sharma Kirana and Sons' WHERE company_key = 'SHOP000001'`); err != nil {
+		t.Fatalf("renaming the company failed: %v", err)
+	}
+}
+
+// One login page means one namespace: the same username cannot exist in two
+// companies, or in users and superadmins at once.
+func TestUsernameIsUniqueAcrossTheApplication(t *testing.T) {
+	reset(t)
+	ctx := context.Background()
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createCompany(t, "SHOP000002", "Verma Traders")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+
+	if _, err := testDatabase.Pool.Exec(ctx,
+		`INSERT INTO users (company_key, username, full_name, password_hash, role)
+		 VALUES ('SHOP000002', 'ravi', 'Other Ravi', 'x', 'user')`); err == nil {
+		t.Fatal("a second company reused the username ravi")
+	}
+	if _, err := testDatabase.Pool.Exec(ctx,
+		`INSERT INTO superadmins (username, password_hash) VALUES ('ravi', 'x')`); err == nil {
+		t.Fatal("a superadmin reused a company user's username")
+	}
+}
+
+// The composite foreign key is what stops an item being attached to another
+// company's order, even with a bug in a handler.
+func TestItemCannotJoinAnotherCompanysOrder(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createCompany(t, "SHOP000002", "Verma Traders")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+
+	status, body := call(t, "POST", "/api/orders", token, orderBody(uuid("order1"), "8901234567890"))
+	if status != 201 {
+		t.Fatalf("create order: %d %v", status, body)
+	}
+	orderID, _ := body["id"].(string)
+
+	_, err := testDatabase.Pool.Exec(context.Background(),
+		`INSERT INTO order_items (order_id, company_key, barcode, quantity)
+		 VALUES ($1, 'SHOP000002', '111', 1)`, orderID)
+	if err == nil {
+		t.Fatal("an item from company B was attached to company A's order")
+	}
+	if !strings.Contains(err.Error(), "order_items_order_fk") {
+		t.Fatalf("refused by something else: %v", err)
+	}
+}

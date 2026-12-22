@@ -1,8 +1,9 @@
 # Shop frontend
 
 The phone app a shop assistant uses at the counter: sign in, take a customer's
-details, scan barcodes into an order, set the bill number, and (for an admin)
-manage the shop's logins or (for the superadmin) browse every table.
+details, scan barcodes into an order, read the bill the shop's billing system
+wrote, and (for an admin) manage the shop's logins or (for the superadmin)
+browse every table.
 
 React + Vite + TypeScript + Tailwind. No router, no state library, no component
 kit: the screens are plain components with `useState`, and the API client is one
@@ -29,10 +30,10 @@ npm run lint
 | Screen | What it does |
 | --- | --- |
 | Sign in | Username and password. No email, no company key: the username decides the shop. |
-| Orders | The orders of one day, newest first, with a date stepper. Each row shows the number, customer, item count, total and bill state; the Set bill action opens the bill sheet. |
+| Orders | The orders of one day, newest first, with a date stepper. Each row shows the number, customer, item count, total and bill state. An admin sees the whole shop, a page at a time; a user sees only their own. |
 | New order, step 1 | Customer name, phone, address. All three required. |
 | New order, step 2 | The scanning screen: camera, barcode/quantity/rate, the running list, and the three live totals in a sticky bar with the save button. |
-| Order | One order, read only, with the bill block. While the bill is pending the order can be edited or deleted; once billed only the bill number and amount can change. |
+| Order | One order, read only, with the bill block. While the bill is pending the order can be edited or deleted; once a bill exists the order is closed. |
 | Team | Admins only: the shop's logins. Create, deactivate, reset password. |
 | Tables | Superadmin only: every table the API exposes, as a hairline list, with add, edit and delete. |
 
@@ -54,6 +55,32 @@ customer waiting.
   line, plus a green accent and a red used only for destructive actions.
 - Every destructive action asks once, in plain words: deleting an order,
   discarding a draft, deleting a table row.
+
+## The bill
+
+Bills are not set from this app. The shop's own billing software writes the bill
+number and amount straight into the database, so the UI shows the bill state and
+nothing more: `pending` or `generated`, with the number and amount once they are
+there. There is no bill form, no bill button, and no call to
+`PUT /api/orders/{id}/bill` anywhere in `src`. `api.setBill` is deliberately
+absent from the client so nothing can reach for it later.
+
+A generated bill closes the order: the API refuses edits and deletes, and the
+detail screen hides both actions.
+
+## A day of orders
+
+The admin list is paged, 100 orders at a time, because a busy shop can pass the
+API's 200-row page ceiling before the day is over. The header count is the
+API's own `total` for the day, not the number of rows on screen, and the list
+ends with a Load more button and a `Showing 100 of 437` line while there is
+more to fetch.
+
+A plain user's day comes from `GET /api/orders?date=`, which returns that day's
+count and value with the rows, so their header shows both. The admin endpoint
+returns a count but no day value, so an admin header shows the count alone
+rather than a total summed from a page. That needs a backend change (a sum over
+the filtered range in the same response) before admins get their day total back.
 
 ## Type and colour
 

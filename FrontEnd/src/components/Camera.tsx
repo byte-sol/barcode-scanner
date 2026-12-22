@@ -125,6 +125,9 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
 
   useEffect(() => {
     activeRef.current = true
+    // Opening the camera is the whole point of the effect: it has to happen
+    // after mount, and it reports its own progress as it goes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void startCamera()
 
     return () => {

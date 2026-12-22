@@ -2,8 +2,12 @@
 // props beyond the obvious, so a screen reads like the thing it draws.
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 
-export function Page({ children }: { children: ReactNode }) {
-  return <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-paper">{children}</div>
+// A phone screen: one column, 480px at its widest. A screen that has a real
+// desktop layout passes the extra classes it needs for the wider breakpoints.
+export function Page({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-paper ${className}`}>{children}</div>
+  )
 }
 
 export function TopBar({

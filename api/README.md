@@ -1,0 +1,136 @@
+# POS API (Go)
+
+The backend for the multi-tenant barcode POS: companies, admins, users, orders
+with a serial order number per company, and a superadmin table browser.
+
+It is plain Go: `net/http` with the standard router, `pgx` for Postgres, bcrypt
+for passwords, and a hand-written HS256 token. There is no framework and no
+generated code, so every line can be explained in an interview.
+
+## Layout
+
+```
+cmd/server        the API
+cmd/seed          creates the first superadmin (the one account the API cannot make)
+internal/config   environment settings
+internal/db       connection pool, transactions, migration runner
+internal/auth     bcrypt hashing and the login token
+internal/api      routes and handlers, one file per area
+migrations        plain SQL, applied in file-name order on startup
+```
+
+## Run it locally
+
+```sh
+createdb pos
+export DATABASE_URL='postgres://localhost/pos?sslmode=disable'
+export JWT_SECRET='at-least-32-characters-of-random-text'
+export ALLOWED_ORIGINS='http://localhost:5173'
+
+go run ./cmd/seed   # SUPERADMIN_USERNAME=owner SUPERADMIN_PASSWORD=... go run ./cmd/seed
+go run ./cmd/server
+```
+
+The server applies any migration that has not run yet, then listens on `:8080`.
+`GET /health` answers when the database is reachable.
+
+## Tests
+
+The tests use a real Postgres, not mocks. Give them an empty database:
+
+```sh
+createdb pos_test
+TEST_DATABASE_URL='postgres://localhost/pos_test?sslmode=disable' go test ./...
+```
+
+They drop and recreate the `public` schema, run the migrations, and then drive the
+HTTP API through `httptest`. The concurrency test opens a second real connection,
+holds the company's counter row, and checks that a create waits and then takes the
+next number.
+
+## The rules worth knowing
+
+- **The company key is the tenant.** Ten characters of `A-Z0-9`, the primary key
+  of `companies`, carried on every tenant table, immutable by trigger. A request
+  never carries a tenant: the API reads the caller's company from their user row.
+- **One login, two fields.** Username and password. A username is unique across
+  the whole application (a trigger keeps `users` and `superadmins` from sharing
+  one), so the username alone decides the company.
+- **The token lives 30 days and is not trusted for anything but the account id.**
+  Every request reloads the user row, so deactivation and a password reset take
+  effect on the next request.
+- **Order numbers are serial per company** and are taken by one `INSERT ... ON
+  CONFLICT DO UPDATE ... RETURNING` on `counters` inside the order's transaction.
+  The row stays locked until commit, so two cashiers get consecutive numbers, and
+  a failed submit rolls the increment back.
+- **A repeated `clientRef` returns the order that already exists.** A double tap
+  or a retry after a dropped response cannot create a second order.
+- **There is no bill numbering here.** Another piece of software works out the
+  number; `PUT /api/orders/{id}/bill` stores it with the amount and flips the
+  order from `pending` to `generated`. The format is never checked.
+- **A generated bill freezes the order.** Items and customer can no longer change
+  and the order cannot be deleted; only the bill number and amount can, through
+  the same endpoint.
+- **Tenancy is 404, not 403.** An order in another company is answered exactly
+  like a missing one, so the API never confirms it exists.
+
+## Endpoints
+
+| Method | Path | Who |
+| --- | --- | --- |
+| POST | `/api/auth/login` | anyone |
+| GET | `/api/auth/me` | signed in |
+| POST | `/api/orders` | user, admin |
+| GET | `/api/orders?date=YYYY-MM-DD` | user, admin (own orders) |
+| GET | `/api/orders/{id}` | creator, or an admin of the company |
+| PUT | `/api/orders/{id}` | creator or admin, while pending |
+| DELETE | `/api/orders/{id}` | creator or admin, while pending |
+| PUT | `/api/orders/{id}/bill` | creator or admin |
+| GET | `/api/admin/orders` | admin |
+| GET | `/api/admin/users` | admin |
+| POST | `/api/admin/users` | admin |
+| PATCH | `/api/admin/users/{id}` | admin |
+| POST | `/api/admin/users/{id}/reset-password` | admin |
+| POST | `/api/superadmin/companies` | superadmin |
+| GET | `/api/superadmin/companies` | superadmin |
+| PATCH | `/api/superadmin/companies/{key}` | superadmin |
+| GET | `/api/superadmin/tables` | superadmin |
+| GET | `/api/superadmin/tables/{table}` | superadmin |
+| POST | `/api/superadmin/tables/{table}` | superadmin |
+| PATCH | `/api/superadmin/tables/{table}` | superadmin |
+| DELETE | `/api/superadmin/tables/{table}` | superadmin |
+
+Errors are `{"error": {"code": "...", "message": "..."}}`. Money leaves as a
+string with two decimals, `"101.00"`, because Postgres formats it and JavaScript
+never rounds it.
+
+## Where this differs from the build spec
+
+The spec is the approved document; these are the eight decisions it left open,
+plus four small changes the Go service needed.
+
+Decisions, as settled: username and password instead of email; no bill serial and
+no bill numbering, one endpoint that stores the number the other software sends;
+admins manage every order of their company while users manage their own; barcode
+entry is camera-only on the frontend, so the API just accepts a string; the
+superadmin has full create, update and delete in the table browser; no backup job;
+no bill printing; customer phone and address are required.
+
+Small changes:
+
+1. **A username is unique across the whole application, including across the two
+   account tables.** Two unique indexes cannot express that, so a trigger refuses
+   a username already present in the other table.
+2. **`counters.kind` only allows `'order'`**, since nothing allocates bill numbers
+   here any more.
+3. **The order number is taken with `INSERT ... ON CONFLICT DO UPDATE`** rather
+   than a plain `UPDATE`, so a company whose counter row is missing (created by
+   hand in the table browser) still gets number 1 instead of an error. It is the
+   same single statement and the same row lock.
+4. **The table browser refuses to write `password_hash`.** Passwords are set
+   through the admin endpoints, where they are hashed; a hash pasted into a grid
+   would silently break that person's login. Everything else, including creating
+   rows, is open to the superadmin.
+
+Deploy files (`docker-compose.yml`, `Caddyfile`, `.env.example`) sit at the repo
+root and build this folder as the `api` service.

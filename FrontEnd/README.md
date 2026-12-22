@@ -12,8 +12,8 @@ file of small functions.
 ## Run it
 
 ```sh
-npm install
-npm run dev        # http://localhost:5173
+pnpm install --frozen-lockfile
+pnpm dev        # http://localhost:5173
 ```
 
 In development Vite proxies `/api` to the Go service, `http://127.0.0.1:8080` by
@@ -21,8 +21,8 @@ default. Point it elsewhere with `VITE_API_PROXY`, or set `VITE_API_BASE_URL` to
 the API's origin when the app is served from somewhere else (Vercel, say).
 
 ```sh
-npm run build      # type-check and build
-npm run lint
+pnpm build      # type-check and build
+pnpm lint
 ```
 
 ## The screens

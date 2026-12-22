@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // The camera is the way a barcode gets in, but it is never the only way: if the
 // browser has no BarcodeDetector and the decoder cannot load, or the shop
@@ -10,6 +10,9 @@ type CameraState = 'starting' | 'on' | 'blocked' | 'unsupported' | 'failed'
 export function Camera({ onScan }: { onScan: (code: string) => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const onScanRef = useRef(onScan)
+  const activeRef = useRef(true)
+  const cleanupRef = useRef<(() => void) | null>(null)
+  const runIdRef = useRef(0)
 
   useEffect(() => {
     onScanRef.current = onScan
@@ -18,85 +21,118 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
   const [state, setState] = useState<CameraState>('starting')
   const [mode, setMode] = useState<'native' | 'library' | ''>('')
 
-  useEffect(() => {
-    let stream: MediaStream | null = null
+  const startCamera = useCallback(async () => {
+    cleanupRef.current?.()
+    cleanupRef.current = null
+    const runId = ++runIdRef.current
+    const isStale = () => !activeRef.current || runIdRef.current !== runId
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setState('unsupported')
+      return
+    }
+
+    setState('starting')
+
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      })
+    } catch {
+      if (!isStale()) setState('blocked')
+      return
+    }
+
+    const video = videoRef.current
+    if (!video || isStale()) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
+
     let timer: number | undefined
     let controls: { stop: () => void } | null = null
-    let stopped = false
-
-    async function start() {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setState('unsupported')
-        return
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false,
-        })
-      } catch {
-        setState('blocked')
-        return
-      }
-
-      const video = videoRef.current
-      if (!video || stopped) {
-        stream.getTracks().forEach((track) => track.stop())
-        return
-      }
-      video.srcObject = stream
-      try {
-        await video.play()
-      } catch {
-        // A refused autoplay is not fatal: the stream is already attached.
-      }
-
-      if ('BarcodeDetector' in window) {
-        // Chrome on Android ships the native detector, so nothing is downloaded.
-        const supported = await BarcodeDetector.getSupportedFormats()
-        const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'].filter((format) =>
-          supported.includes(format),
-        )
-        const detector = new BarcodeDetector({ formats })
-        setMode('native')
-        timer = window.setInterval(() => {
-          const element = videoRef.current
-          if (!element) return
-          detector
-            .detect(element)
-            .then((codes) => {
-              const value = codes[0]?.rawValue
-              if (value) onScanRef.current(value)
-            })
-            .catch(() => {})
-        }, 250)
-      } else {
-        // Safari and Firefox: a decoding library, loaded only when it is needed.
-        try {
-          const { BrowserMultiFormatReader } = await import('@zxing/browser')
-          const reader = new BrowserMultiFormatReader()
-          controls = await reader.decodeFromVideoElement(video, (result) => {
-            if (result) onScanRef.current(result.getText())
-          })
-          setMode('library')
-        } catch {
-          setState('failed')
-          return
-        }
-      }
-
-      if (!stopped) setState('on')
-    }
-
-    void start()
-
-    return () => {
-      stopped = true
+    cleanupRef.current = () => {
       if (timer) window.clearInterval(timer)
       controls?.stop()
-      stream?.getTracks().forEach((track) => track.stop())
+      stream.getTracks().forEach((track) => track.stop())
     }
+
+    video.srcObject = stream
+    try {
+      await video.play()
+    } catch {
+      // A refused autoplay is not fatal: the stream is already attached.
+    }
+
+    if (isStale()) {
+      cleanupRef.current?.()
+      cleanupRef.current = null
+      return
+    }
+
+    if ('BarcodeDetector' in window) {
+      // Chrome on Android ships the native detector, so nothing is downloaded.
+      const supported = await BarcodeDetector.getSupportedFormats()
+      const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'].filter((format) =>
+        supported.includes(format),
+      )
+      if (isStale()) {
+        cleanupRef.current?.()
+        cleanupRef.current = null
+        return
+      }
+      const detector = new BarcodeDetector({ formats })
+      setMode('native')
+      timer = window.setInterval(() => {
+        const element = videoRef.current
+        if (!element) return
+        detector
+          .detect(element)
+          .then((codes) => {
+            const value = codes[0]?.rawValue
+            if (value) onScanRef.current(value)
+          })
+          .catch(() => {})
+      }, 250)
+    } else {
+      // Safari and Firefox: a decoding library, loaded only when it is needed.
+      try {
+        const { BrowserMultiFormatReader } = await import('@zxing/browser')
+        if (isStale()) {
+          cleanupRef.current?.()
+          cleanupRef.current = null
+          return
+        }
+        const reader = new BrowserMultiFormatReader()
+        controls = await reader.decodeFromVideoElement(video, (result) => {
+          if (result) onScanRef.current(result.getText())
+        })
+        if (isStale()) {
+          controls.stop()
+          return
+        }
+        setMode('library')
+      } catch {
+        if (!isStale()) setState('failed')
+        return
+      }
+    }
+
+    if (!isStale()) setState('on')
   }, [])
+
+  useEffect(() => {
+    activeRef.current = true
+    void startCamera()
+
+    return () => {
+      activeRef.current = false
+      cleanupRef.current?.()
+      cleanupRef.current = null
+    }
+  }, [startCamera])
 
   return (
     <div
@@ -124,6 +160,15 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
           <div>
             <p className="text-sm font-medium text-white/90">{title(state)}</p>
             <p className="mt-1 text-label leading-relaxed text-white/60">{hint(state)}</p>
+            {state === 'blocked' ? (
+              <button
+                type="button"
+                onClick={() => void startCamera()}
+                className="mt-3 h-10 rounded-md bg-white px-4 text-meta font-semibold text-[#111417] active:bg-white/80"
+              >
+                Grant access
+              </button>
+            ) : null}
           </div>
         </div>
       )}

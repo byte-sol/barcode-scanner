@@ -68,6 +68,15 @@ export interface DayOrders {
   orders: OrderRow[]
 }
 
+// One page of the shop's whole order book. `total` counts every order in the
+// range, not just this page.
+export interface AdminOrdersPage {
+  page: number
+  pageSize: number
+  total: number
+  orders: OrderRow[]
+}
+
 export interface AdminUser {
   id: string
   fullName: string
@@ -176,11 +185,8 @@ export const api = {
 
   dayOrders: (date: string) => request<DayOrders>('GET', `/api/orders?date=${date}`),
 
-  adminOrders: (date: string) =>
-    request<{ page: number; pageSize: number; total: number; orders: OrderRow[] }>(
-      'GET',
-      `/api/admin/orders?date=${date}&pageSize=200`,
-    ),
+  adminOrders: (date: string, page: number, pageSize: number) =>
+    request<AdminOrdersPage>('GET', `/api/admin/orders?date=${date}&page=${page}&pageSize=${pageSize}`),
 
   order: (id: string) => request<OrderDetail>('GET', `/api/orders/${id}`),
 
@@ -190,12 +196,6 @@ export const api = {
   updateOrder: (id: string, body: OrderBody) => request<OrderDetail>('PUT', `/api/orders/${id}`, body),
 
   deleteOrder: (id: string) => request<void>('DELETE', `/api/orders/${id}`),
-
-  setBill: (id: string, billNumber: string, billAmount: string) =>
-    request<{ billStatus: string; billNumber: string; billAmount: string }>('PUT', `/api/orders/${id}/bill`, {
-      billNumber,
-      billAmount: Number(billAmount || 0),
-    }),
 
   users: () => request<{ users: AdminUser[] }>('GET', '/api/admin/users'),
 

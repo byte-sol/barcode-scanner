@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api'
 import type { OrderDetail as Order } from '../api'
-import { BillSheet } from '../components/BillSheet'
 import { timeLabel } from '../dates'
 import { money } from '../money'
 import {
@@ -11,14 +10,14 @@ import {
   FooterBar,
   Loading,
   Page,
-  PrimaryButton,
   SecondaryButton,
   TopBar,
 } from '../ui'
 
 // One order, read like a receipt: who it is for, what is on it, what it comes
-// to, and the bill. While the bill is pending it can still be edited or
-// deleted; once billed only the bill number and amount change.
+// to, and the bill the shop's billing system wrote. The bill is never set from
+// here. While it is pending the order can still be edited or deleted; once a
+// bill exists the order is closed.
 export function OrderDetail({
   orderId,
   refreshKey,
@@ -34,12 +33,10 @@ export function OrderDetail({
 }) {
   const [loaded, setLoaded] = useState<{ key: string; order: Order } | null>(null)
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
-  const [version, setVersion] = useState(0)
-  const [billing, setBilling] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const key = `${orderId}|${version}|${refreshKey}`
+  const key = `${orderId}|${refreshKey}`
   const loading = loaded?.key !== key
   const error = failure?.key === key ? failure.message : ''
   const order = loaded?.key === key ? loaded.order : null
@@ -86,7 +83,7 @@ export function OrderDetail({
         }
       />
 
-      <main className="flex-1 pb-40">
+      <main className="flex-1 pb-28">
         {error ? (
           <div className="px-4 pt-3">
             <ErrorNote message={error} />
@@ -133,8 +130,8 @@ export function OrderDetail({
               <p className="text-label text-muted">Bill</p>
 
               {pending ? (
-                <p className="mt-2 text-meta text-muted">
-                  The bill number comes from your billing software. Set it with the button below.
+                <p className="mt-2 max-w-[34ch] text-meta leading-relaxed text-muted">
+                  Not generated yet. The bill is written by the shop's billing software, not here.
                 </p>
               ) : (
                 <dl className="mt-2 divide-y divide-line border-t border-line">
@@ -158,37 +155,17 @@ export function OrderDetail({
         )}
       </main>
 
-      {order ? (
+      {order && pending ? (
         <FooterBar>
-          <PrimaryButton onClick={() => setBilling(true)}>{pending ? 'Set bill' : 'Update bill'}</PrimaryButton>
-          {pending ? (
-            <div className="mt-2 flex gap-3">
-              <SecondaryButton className="flex-1" onClick={() => onEdit(order)}>
-                Edit
-              </SecondaryButton>
-              <SecondaryButton className="flex-1" tone="danger" onClick={() => setConfirming(true)}>
-                Delete
-              </SecondaryButton>
-            </div>
-          ) : null}
+          <div className="flex gap-3">
+            <SecondaryButton className="flex-1" onClick={() => onEdit(order)}>
+              Edit
+            </SecondaryButton>
+            <SecondaryButton className="flex-1" tone="danger" onClick={() => setConfirming(true)}>
+              Delete
+            </SecondaryButton>
+          </div>
         </FooterBar>
-      ) : null}
-
-      {billing && order ? (
-        <BillSheet
-          target={{
-            id: order.id,
-            orderNumber: order.orderNumber,
-            billNumber: order.bill.number,
-            billAmount: order.bill.amount,
-            totalValue: order.totals.totalValue,
-          }}
-          onClose={() => setBilling(false)}
-          onSaved={() => {
-            setBilling(false)
-            setVersion((value) => value + 1)
-          }}
-        />
       ) : null}
 
       <Confirm

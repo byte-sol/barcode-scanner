@@ -1,0 +1,291 @@
+import { useEffect, useState } from 'react'
+import { api, errorMessage } from '../api'
+import type { OrderRow } from '../api'
+import { dateLabel, shiftDays, todayISO } from '../dates'
+import { money } from '../money'
+import type { Session } from '../session'
+import {
+  ChevronLeft,
+  ChevronRight,
+  EmptyState,
+  ErrorNote,
+  FooterBar,
+  GhostButton,
+  Loading,
+  Page,
+  PrimaryButton,
+  SecondaryButton,
+} from '../ui'
+
+// How many orders one request brings back for an admin. The API caps a page at
+// 200; 100 keeps the first paint light on a cheap phone.
+const PAGE_SIZE = 100
+
+interface Loaded {
+  key: string
+  orders: OrderRow[]
+  count: number
+  totalValue: string | null
+}
+
+// The shop's day as a ledger: one line per order, newest first, the number in
+// its own gutter so the names line up and the money forms a column. The bill is
+// written by the shop's billing system, so it is shown here but never set here.
+export function Home({
+  session,
+  notice,
+  refreshKey,
+  onOpenOrder,
+  onNewOrder,
+  onUsers,
+  onSignOut,
+}: {
+  session: Session
+  notice: string
+  refreshKey: number
+  onOpenOrder: (id: string) => void
+  onNewOrder: () => void
+  onUsers: () => void
+  onSignOut: () => void
+}) {
+  const isAdmin = session.user.role === 'admin'
+  const [date, setDate] = useState(todayISO())
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [more, setMore] = useState<{ key: string; busy: boolean; error: string }>({
+    key: '',
+    busy: false,
+    error: '',
+  })
+
+  // What is on screen is keyed by the day it was loaded for, so moving to
+  // another date can never show the previous day's orders for a moment.
+  const key = `${date}|${refreshKey}`
+  const loading = loaded?.key !== key
+  const error = failure?.key === key ? failure.message : ''
+  const orders = loaded?.key === key ? loaded.orders : []
+  const count = loaded?.key === key ? loaded.count : 0
+  const totalValue = loaded?.key === key ? loaded.totalValue : null
+
+  useEffect(() => {
+    let live = true
+    // An admin sees the whole shop a page at a time; a user sees only what they
+    // took, and the API sends that day's own count and value with it.
+    const request = isAdmin
+      ? api.adminOrders(date, 1, PAGE_SIZE).then((page) => ({
+          orders: page.orders,
+          count: page.total,
+          totalValue: null,
+        }))
+      : api.dayOrders(date).then((day) => ({
+          orders: day.orders,
+          count: day.totals.orders,
+          totalValue: day.totals.totalValue,
+        }))
+    request
+      .then((page) => {
+        if (live) {
+          setLoaded({ key, ...page })
+          setMore({ key, busy: false, error: '' })
+        }
+      })
+      .catch((problem) => {
+        if (live) setFailure({ key, message: errorMessage(problem) })
+      })
+    return () => {
+      live = false
+    }
+  }, [key, isAdmin, date])
+
+  async function loadMore() {
+    if (!isAdmin || loading) return
+    const next = Math.floor(orders.length / PAGE_SIZE) + 1
+    setMore({ key, busy: true, error: '' })
+    try {
+      const page = await api.adminOrders(date, next, PAGE_SIZE)
+      setLoaded((current) =>
+        current && current.key === key
+          ? { ...current, orders: [...current.orders, ...page.orders], count: page.total }
+          : current,
+      )
+      setMore({ key, busy: false, error: '' })
+    } catch (problem) {
+      setMore({ key, busy: false, error: errorMessage(problem) })
+    }
+  }
+
+  const remaining = count - orders.length
+  const moreError = more.key === key ? more.error : ''
+  const loadingMore = more.key === key && more.busy
+
+  return (
+    <Page>
+      <header className="sticky top-0 z-10 border-b border-line bg-paper">
+        <div className="flex items-start justify-between gap-3 px-4 pt-4">
+          <div className="min-w-0">
+            <p className="truncate text-label text-muted">{session.user.companyName || 'Platform'}</p>
+            <h1 className="mt-0.5 text-title">Orders</h1>
+          </div>
+          <GhostButton onClick={onSignOut}>Sign out</GhostButton>
+        </div>
+
+        <div className="flex items-center gap-1 pt-1 pl-2 pr-4">
+          <button
+            type="button"
+            onClick={() => setDate(shiftDays(date, -1))}
+            aria-label="Earlier day"
+            className="grid h-11 w-11 place-items-center rounded-md active:bg-line/40"
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            type="button"
+            onClick={() => setPicking((open) => !open)}
+            className="h-11 px-1 text-[0.9375rem] font-medium active:bg-line/30"
+          >
+            {dateLabel(date)}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDate(shiftDays(date, 1))}
+            disabled={date >= todayISO()}
+            aria-label="Later day"
+            className="grid h-11 w-11 place-items-center rounded-md active:bg-line/40 disabled:text-line"
+          >
+            <ChevronRight />
+          </button>
+        </div>
+
+        <p className="px-4 pt-1 pb-3 text-meta text-muted">
+          {loading ? (
+            'Loading…'
+          ) : (
+            <>
+              <span className="num text-ink">{count}</span> {count === 1 ? 'order' : 'orders'}
+              {totalValue === null ? null : (
+                <>
+                  {' · '}
+                  <span className="num text-ink">{money(totalValue)}</span>
+                </>
+              )}
+            </>
+          )}
+        </p>
+
+        {picking ? (
+          <div className="px-4 pb-3">
+            <input
+              type="date"
+              value={date}
+              max={todayISO()}
+              onChange={(event) => {
+                if (event.target.value) {
+                  setDate(event.target.value)
+                  setPicking(false)
+                }
+              }}
+              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-[0.9375rem]"
+            />
+          </div>
+        ) : null}
+      </header>
+
+      <main className="flex-1 pb-32">
+        {notice || error ? (
+          <div className="space-y-2 px-4 pt-3">
+            {notice ? <p className="border-l-2 border-accent py-1 pl-3 text-meta text-accent">{notice}</p> : null}
+            {error ? <ErrorNote message={error} /> : null}
+          </div>
+        ) : null}
+
+        {loading ? (
+          <Loading />
+        ) : orders.length === 0 ? (
+          <div className="px-4 pt-3">
+            <EmptyState
+              title="No orders here yet"
+              hint={date === todayISO() ? 'Start one with the button below.' : 'Nothing was billed on this day.'}
+            />
+          </div>
+        ) : (
+          <ul className="divide-y divide-line border-b border-line bg-surface">
+            {orders.map((order) => (
+              <li key={order.id}>
+                <OrderLine order={order} showCreator={isAdmin} onOpen={() => onOpenOrder(order.id)} />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!loading && remaining > 0 ? (
+          <div className="border-b border-line bg-surface px-4 py-3">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="h-12 w-full rounded-md border border-line text-[0.9375rem] font-medium disabled:text-muted"
+            >
+              {loadingMore ? 'Loading…' : `Load ${Math.min(remaining, PAGE_SIZE)} more`}
+            </button>
+            <p className="mt-2 text-center text-label text-muted">
+              Showing <span className="num text-ink">{orders.length}</span> of{' '}
+              <span className="num text-ink">{count}</span>
+            </p>
+            {moreError ? <ErrorNote message={moreError} /> : null}
+          </div>
+        ) : null}
+      </main>
+
+      <FooterBar>
+        <div className="flex gap-3">
+          {isAdmin ? (
+            <div className="w-24 shrink-0">
+              <SecondaryButton className="px-0" onClick={onUsers}>
+                Team
+              </SecondaryButton>
+            </div>
+          ) : null}
+          <PrimaryButton onClick={onNewOrder}>New order</PrimaryButton>
+        </div>
+      </FooterBar>
+    </Page>
+  )
+}
+
+function OrderLine({
+  order,
+  showCreator,
+  onOpen,
+}: {
+  order: OrderRow
+  showCreator: boolean
+  onOpen: () => void
+}) {
+  const pending = order.billStatus === 'pending'
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="grid w-full grid-cols-[1.5rem_1fr_auto] items-start gap-x-3 px-4 py-3 text-left active:bg-line/30"
+    >
+      <span className="num pt-0.5 text-right text-label text-muted">{order.orderNumber}</span>
+
+      <span className="min-w-0">
+        <span className="block truncate text-row font-medium">{order.customerName}</span>
+        <span className="mt-0.5 block text-meta text-muted">
+          <span className="num">{order.itemCount}</span> {order.itemCount === 1 ? 'item' : 'items'} ·{' '}
+          <span className="num">{order.totalQuantity}</span> qty
+          {showCreator && order.createdBy ? ` · ${order.createdBy.fullName}` : ''}
+        </span>
+      </span>
+
+      <span className="flex flex-col items-end text-right">
+        <span className="num text-[1.0625rem] font-semibold">{money(order.totalValue)}</span>
+        <span className={`mt-0.5 text-label ${pending ? 'text-accent' : 'text-ink'}`}>
+          {pending ? 'Bill pending' : `Bill ${order.billNumber}`}
+        </span>
+      </span>
+    </button>
+  )
+}

@@ -1,0 +1,227 @@
+// The typed client for the Go API: one small function per endpoint the screens
+// use. Nothing here holds state except the token the session sets.
+
+export type Role = 'user' | 'admin' | 'superadmin'
+
+export interface User {
+  id: string
+  fullName: string
+  username: string
+  role: Role
+  companyKey?: string
+  companyName?: string
+  isActive: boolean
+  lastLoginAt?: string
+}
+
+export interface Customer {
+  name: string
+  phone: string
+  address: string
+}
+
+export interface Totals {
+  itemCount: number
+  totalQuantity: number
+  totalValue: string
+}
+
+export interface OrderRow {
+  id: string
+  orderNumber: number
+  customerName: string
+  billStatus: 'pending' | 'generated'
+  billNumber: string | null
+  billAmount: string | null
+  itemCount: number
+  totalQuantity: number
+  totalValue: string
+  createdBy?: { id: string; fullName: string }
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OrderItem {
+  id: string
+  barcode: string
+  quantity: number
+  rate: string
+  value: string
+}
+
+export interface OrderDetail {
+  id: string
+  orderNumber: number
+  clientRef: string
+  customer: Customer
+  bill: { status: 'pending' | 'generated'; number: string | null; amount: string | null }
+  items: OrderItem[]
+  totals: Totals
+  createdBy: { id: string; fullName: string } | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DayOrders {
+  date: string
+  totals: { orders: number; totalValue: string }
+  orders: OrderRow[]
+}
+
+// One page of the shop's whole order book. `total` counts every order in the
+// range, not just this page.
+export interface AdminOrdersPage {
+  page: number
+  pageSize: number
+  total: number
+  orders: OrderRow[]
+}
+
+export interface AdminUser {
+  id: string
+  fullName: string
+  username: string
+  role: 'user' | 'admin'
+  isActive: boolean
+  lastLoginAt?: string
+}
+
+export interface ColumnInfo {
+  name: string
+  type: string
+  nullable: boolean
+  editable: boolean
+}
+
+export interface TableInfo {
+  name: string
+  primaryKey: string[]
+  columns: ColumnInfo[]
+}
+
+export type Row = Record<string, string | null>
+
+export interface TablePage {
+  table: string
+  page: number
+  pageSize: number
+  total: number
+  rows: Row[]
+}
+
+export interface OrderBody {
+  customer: Customer
+  items: { barcode: string; quantity: number; rate: number }[]
+}
+
+export class ApiError extends Error {
+  status: number
+  code: string
+
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+// Empty in development: the Vite proxy forwards /api to the Go service. In
+// production it is the API origin.
+const BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+
+let token: string | null = null
+
+export function setToken(value: string | null) {
+  token = value
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(BASE + path, {
+    method,
+    headers: {
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  if (response.status === 204) {
+    return undefined as T
+  }
+
+  const text = await response.text()
+  let data: { error?: { code?: string; message?: string } } | null
+  try {
+    data = text ? JSON.parse(text) : null
+  } catch {
+    throw new ApiError(response.status, 'BAD_RESPONSE', 'The server sent an answer the app cannot read.')
+  }
+
+  if (!response.ok) {
+    // A dead token means the session is over, wherever the request came from.
+    if (response.status === 401) {
+      window.dispatchEvent(new Event('pos:unauthorized'))
+    }
+    throw new ApiError(
+      response.status,
+      data?.error?.code ?? 'ERROR',
+      data?.error?.message ?? 'Something went wrong.',
+    )
+  }
+
+  return data as T
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message
+  return 'Could not reach the server. Check the connection and try again.'
+}
+
+export const api = {
+  login: (username: string, password: string) =>
+    request<{ token: string; expiresAt: string; user: User }>('POST', '/api/auth/login', { username, password }),
+
+  me: () => request<{ user: User }>('GET', '/api/auth/me'),
+
+  dayOrders: (date: string) => request<DayOrders>('GET', `/api/orders?date=${date}`),
+
+  adminOrders: (date: string, page: number, pageSize: number) =>
+    request<AdminOrdersPage>('GET', `/api/admin/orders?date=${date}&page=${page}&pageSize=${pageSize}`),
+
+  order: (id: string) => request<OrderDetail>('GET', `/api/orders/${id}`),
+
+  createOrder: (clientRef: string, body: OrderBody) =>
+    request<{ id: string; orderNumber: number; totals: Totals }>('POST', '/api/orders', { clientRef, ...body }),
+
+  updateOrder: (id: string, body: OrderBody) => request<OrderDetail>('PUT', `/api/orders/${id}`, body),
+
+  deleteOrder: (id: string) => request<void>('DELETE', `/api/orders/${id}`),
+
+  users: () => request<{ users: AdminUser[] }>('GET', '/api/admin/users'),
+
+  createUser: (body: { fullName: string; username: string; password: string; role: 'user' | 'admin' }) =>
+    request<{ user: AdminUser }>('POST', '/api/admin/users', body),
+
+  updateUser: (id: string, body: { fullName?: string; role?: 'user' | 'admin'; isActive?: boolean }) =>
+    request<{ user: AdminUser }>('PATCH', `/api/admin/users/${id}`, body),
+
+  resetPassword: (id: string, newPassword: string) =>
+    request<void>('POST', `/api/admin/users/${id}/reset-password`, { newPassword }),
+
+  tables: () => request<{ tables: TableInfo[] }>('GET', '/api/superadmin/tables'),
+
+  tablePage: (name: string, page: number, search: string) =>
+    request<TablePage>(
+      'GET',
+      `/api/superadmin/tables/${name}?page=${page}&pageSize=50${search ? `&q=${encodeURIComponent(search)}` : ''}`,
+    ),
+
+  insertRow: (name: string, values: Record<string, string>) =>
+    request<{ row: Row }>('POST', `/api/superadmin/tables/${name}`, { values }),
+
+  updateRow: (name: string, key: Record<string, string>, changes: Record<string, string | null>) =>
+    request<{ row: Row }>('PATCH', `/api/superadmin/tables/${name}`, { key, changes }),
+
+  deleteRow: (name: string, key: Record<string, string>) =>
+    request<void>('DELETE', `/api/superadmin/tables/${name}`, { key }),
+}

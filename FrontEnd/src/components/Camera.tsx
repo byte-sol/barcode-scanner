@@ -209,7 +209,7 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
           </p>
         </>
       ) : (
-        <div className="absolute inset-0 grid place-items-center px-6 text-center">
+        <div className="absolute inset-0 grid place-items-center px-6 pb-14 text-center">
           <div>
             <p className="text-sm font-medium text-white/90">{title(state)}</p>
             <p className="mt-1 text-label leading-relaxed text-white/60">{hint(state)}</p>

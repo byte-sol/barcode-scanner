@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { api, errorMessage } from '../api'
 import type { Customer } from '../api'
 import { Camera } from '../components/Camera'
@@ -6,7 +7,21 @@ import { clearDraft, saveDraft } from '../draft'
 import type { DraftItem } from '../draft'
 import { money } from '../money'
 import { playScannerBeep } from '../scannerSound'
-import { Field, FooterBar, GhostButton, Page, PrimaryButton, Sheet, TextInput, TopBar } from '../ui'
+import {
+  Field,
+  FooterBar,
+  GhostButton,
+  MinusIcon,
+  Page,
+  PlusIcon,
+  PrimaryButton,
+  Sheet,
+  TextInput,
+  TopBar,
+} from '../ui'
+
+// How long the last-added strip stays under the camera before it goes away.
+const STRIP_MS = 6000
 
 // Step two: the counter itself. The camera fills the barcode, the assistant
 // confirms the quantity and the rate, and the three figures at the bottom are
@@ -35,13 +50,23 @@ export function ScanStep({
   const [duplicate, setDuplicate] = useState<{ barcode: string; quantity: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [lastAdded, setLastAdded] = useState<{ code: string; at: number } | null>(null)
   const lastScan = useRef({ code: '', at: 0 })
+  const rateRef = useRef<HTMLInputElement>(null)
 
   // A closed tab must not lose the customer and the items already scanned.
   useEffect(() => {
     if (orderId) return
     saveDraft({ clientRef, customer, items })
   }, [clientRef, customer, items, orderId])
+
+  // The strip is a receipt, not a panel: it says what just went in and then
+  // gets out of the way.
+  useEffect(() => {
+    if (!lastAdded) return
+    const timer = window.setTimeout(() => setLastAdded(null), STRIP_MS)
+    return () => window.clearTimeout(timer)
+  }, [lastAdded])
 
   const totals = items.reduce(
     (sum, item) => {
@@ -60,6 +85,31 @@ export function ScanStep({
     (item) => !item.barcode.trim() || !(Number(item.quantity) > 0) || Number(item.rate || 0) < 0,
   )
   const canSave = items.length > 0 && !broken && !saving
+  const lastAddedItem = lastAdded ? items.find((item) => item.barcode === lastAdded.code) : undefined
+
+  // While the barcode field is empty the Qty and Rate fields are editing the
+  // line that was just added, so the price lands on that line as it is typed.
+  // Typing a code in that field starts a new line instead.
+  function changeQuantity(value: string) {
+    setQuantity(value)
+    if (!barcode && lastAdded) updateItem(lastAdded.code, { quantity: value })
+  }
+
+  function changeRate(value: string) {
+    setRate(value)
+    if (!barcode && lastAdded) updateItem(lastAdded.code, { rate: value })
+  }
+
+  // Every code that gets into the order goes through here: a scan, Enter in the
+  // barcode field, or the Add button.
+  function addLine(code: string, nextQuantity: number, nextRate: string) {
+    setItems((current) => [...current, { barcode: code, quantity: String(nextQuantity), rate: nextRate }])
+    setBarcode('')
+    setQuantity('1')
+    setRate('')
+    setErrors((current) => ({ ...current, barcode: undefined }))
+    setLastAdded({ code, at: Date.now() })
+  }
 
   function handleScan(raw: string) {
     const code = raw.trim()
@@ -70,16 +120,20 @@ export function ScanStep({
     if (lastScan.current.code === code && now - lastScan.current.at < 2000) return
     lastScan.current = { code, at: now }
 
-    setBarcode(code)
-    setErrors((current) => ({ ...current, barcode: undefined }))
-
     const existing = items.find((item) => item.barcode === code)
     if (existing) {
+      setBarcode(code)
+      setErrors((current) => ({ ...current, barcode: undefined }))
       setDuplicate({ barcode: code, quantity: existing.quantity })
       void playScannerBeep('duplicate').catch(() => {})
-    } else {
-      void playScannerBeep('success').catch(() => {})
+      return
     }
+
+    // A code that is not in the order yet goes straight in at one, and the
+    // cursor lands in Rate so the only thing left to type is the price.
+    void playScannerBeep('success').catch(() => {})
+    addLine(code, 1, '')
+    rateRef.current?.focus()
   }
 
   function addItem() {
@@ -103,11 +157,7 @@ export function ScanStep({
       return
     }
 
-    setItems((current) => [...current, { barcode: code, quantity: String(nextQuantity), rate: rate.trim() }])
-    setBarcode('')
-    setQuantity('1')
-    setRate('')
-    void playScannerBeep('success').catch(() => {})
+    addLine(code, nextQuantity, rate.trim())
   }
 
   function applyDuplicate() {
@@ -132,6 +182,11 @@ export function ScanStep({
   function removeItem(code: string) {
     setItems((current) => current.filter((item) => item.barcode !== code))
     setEditing(null)
+  }
+
+  function undoLastAdded(code: string) {
+    removeItem(code)
+    setLastAdded(null)
   }
 
   async function save() {
@@ -165,35 +220,76 @@ export function ScanStep({
       <TopBar title={orderId ? 'Edit order' : 'Scan items'} subtitle={customer.name} onBack={onBack} />
 
       <main className="flex-1 pb-52">
-        <Camera onScan={handleScan} />
+        <div className="relative">
+          <Camera onScan={handleScan} />
+
+          {/* Over the camera rather than under it in the flow, so the fields
+              below never move while the assistant is working. */}
+          {lastAddedItem ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t border-surface/25 bg-ink px-4 py-1 text-surface"
+            >
+              <span className="min-w-0 flex-1 truncate text-label text-surface/75">
+                Added <span className="num text-surface">{lastAddedItem.barcode}</span>
+              </span>
+              <span className="num shrink-0 text-meta font-semibold">
+                {money((Number(lastAddedItem.quantity) || 0) * (Number(lastAddedItem.rate) || 0))}
+              </span>
+              <button
+                type="button"
+                onClick={() => undoLastAdded(lastAddedItem.barcode)}
+                className="-mr-3 h-11 shrink-0 rounded-md px-3 text-meta font-semibold text-surface active:bg-surface/15"
+              >
+                Undo
+              </button>
+            </div>
+          ) : null}
+        </div>
 
         <section className="border-b border-line bg-surface px-4 py-4">
           <Field label="Barcode" error={errors.barcode}>
             <TextInput
               value={barcode}
-              onChange={(event) => setBarcode(event.target.value)}
-              inputMode="numeric"
-              placeholder="Scan or type"
+              onChange={(event) => {
+                const next = event.target.value
+                setBarcode(next)
+                // A typed code is a new line, so the rate field stops writing to
+                // the line that was just added and starts clean.
+                if (next) setRate('')
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  handleScan(barcode)
+                }
+              }}
+              type="text"
+              enterKeyHint="go"
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder="Scan or type"
             />
           </Field>
 
           <div className="mt-3 flex items-end gap-3">
-            <div className="w-20 shrink-0">
-              <Field label="Qty" error={errors.quantity}>
-                <TextInput
-                  value={quantity}
-                  onChange={(event) => setQuantity(event.target.value)}
-                  inputMode="numeric"
-                  big
-                />
-              </Field>
+            <div className="shrink-0">
+              <QuantityField
+                label="Qty"
+                value={quantity}
+                error={errors.quantity}
+                onChange={changeQuantity}
+              />
             </div>
             <div className="min-w-0 flex-1">
               <Field label="Rate" error={errors.rate}>
                 <TextInput
+                  ref={rateRef}
                   value={rate}
-                  onChange={(event) => setRate(event.target.value)}
+                  onChange={(event) => changeRate(event.target.value)}
                   inputMode="decimal"
                   placeholder="0.00"
                   big
@@ -238,15 +334,12 @@ export function ScanStep({
                   {open ? (
                     <div className="border-t border-line bg-paper px-4 py-3">
                       <div className="flex items-end gap-3">
-                        <div className="w-20 shrink-0">
-                          <Field label="Qty">
-                            <TextInput
-                              value={item.quantity}
-                              onChange={(event) => updateItem(item.barcode, { quantity: event.target.value })}
-                              inputMode="numeric"
-                              big
-                            />
-                          </Field>
+                        <div className="shrink-0">
+                          <QuantityField
+                            label="Qty"
+                            value={item.quantity}
+                            onChange={(value) => updateItem(item.barcode, { quantity: value })}
+                          />
                         </div>
                         <div className="min-w-0 flex-1">
                           <Field label="Rate">
@@ -332,5 +425,75 @@ export function ScanStep({
         </div>
       </Sheet>
     </Page>
+  )
+}
+
+// A quantity at the counter is one, two, three of the same packet, so it gets a
+// minus and a plus a thumb can hit. The field stays typable for the odd larger
+// number, and the count never goes below one.
+function QuantityField({
+  label,
+  value,
+  error,
+  onChange,
+}: {
+  label: string
+  value: string
+  error?: string
+  onChange: (value: string) => void
+}) {
+  function step(by: number) {
+    const current = Number(value)
+    const next = (Number.isFinite(current) && value.trim() !== '' ? current : 1) + by
+    onChange(String(Math.max(1, next)))
+  }
+
+  return (
+    <div>
+      <span className="mb-1.5 block text-label font-medium text-muted">{label}</span>
+      <div className="flex items-center gap-1.5">
+        <StepButton label="One less" disabled={!(Number(value) > 1)} onClick={() => step(-1)}>
+          <MinusIcon />
+        </StepButton>
+        <div className="w-12 shrink-0">
+          <TextInput
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            inputMode="numeric"
+            aria-label={label}
+            big
+            className="px-0 text-center"
+          />
+        </div>
+        <StepButton label="One more" onClick={() => step(1)}>
+          <PlusIcon />
+        </StepButton>
+      </div>
+      {error ? <span className="mt-1 block text-label text-danger">{error}</span> : null}
+    </div>
+  )
+}
+
+function StepButton({
+  label,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="grid h-12 w-11 shrink-0 place-items-center rounded-md border border-line bg-surface text-ink active:bg-paper disabled:text-line"
+    >
+      {children}
+    </button>
   )
 }

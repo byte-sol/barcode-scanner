@@ -1,369 +1,229 @@
-import { useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-import { Scanner, useDevices } from '@yudiel/react-qr-scanner'
-import type { IDetectedBarcode, IScannerError } from '@yudiel/react-qr-scanner'
-import { playScannerBeep, resumeScannerAudio } from './scannerSound'
-import './App.css'
+import { useEffect, useState } from 'react'
+import { api, setToken } from './api'
+import type { Customer } from './api'
+import { clearDraft, draftHasContent, emptyCustomer, loadDraft, newClientRef, saveDraft } from './draft'
+import type { Draft, DraftItem } from './draft'
+import { clearSession, loadSession, saveSession } from './session'
+import type { Session } from './session'
+import { AdminUsers } from './screens/AdminUsers'
+import { CustomerStep } from './screens/CustomerStep'
+import { Home } from './screens/Home'
+import { Login } from './screens/Login'
+import { OrderDetail } from './screens/OrderDetail'
+import { ScanStep } from './screens/ScanStep'
+import { Tables } from './screens/Tables'
+import { Page, PrimaryButton, SecondaryButton, Sheet } from './ui'
 
-type SubmissionState = 'idle' | 'submitting' | 'submitted' | 'error'
-type EntryMethod = 'camera' | 'manual'
-type ItemStatus = 'pending' | 'synced' | 'error'
-type SnapshotFeedback = 'found' | 'duplicate' | null
+// One screen at a time, chosen by this state. There is no router because there
+// is nothing to route to: every screen is one tap from the last.
+type Route =
+  | { name: 'home' }
+  | { name: 'order'; id: string }
+  | { name: 'customer'; clientRef: string; customer: Customer }
+  | { name: 'scan'; clientRef: string; customer: Customer; items: DraftItem[]; orderId?: string }
+  | { name: 'users' }
 
-interface CollectedBarcode {
-  id: string
-  value: string
-  format: string | null
-  entryMethod: EntryMethod
-  scannedAt: string
-  status: ItemStatus
-}
-
-const makeUuid = () => {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-    const random = Math.floor(Math.random() * 16)
-    const value = char === 'x' ? random : (random & 0x3) | 0x8
-    return value.toString(16)
+export default function App() {
+  const [session, setSession] = useState<Session | null>(() => {
+    const stored = loadSession()
+    if (stored) setToken(stored.token)
+    return stored
   })
-}
+  const [route, setRoute] = useState<Route>({ name: 'home' })
+  const [notice, setNotice] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [restoring, setRestoring] = useState<Draft | null>(null)
 
-const barcodeFormatName = (format: string): string => {
-  const formats: Record<string, string> = {
-    ean_13: 'EAN13',
-    ean_8: 'EAN8',
-    upc_a: 'UPCA',
-    upc_e: 'UPCE',
-    code_128: 'CODE128',
-    code_39: 'CODE39',
-    codabar: 'CODABAR',
-    itf: 'ITF',
-    qr_code: 'QR_CODE',
-  }
-  return formats[format] ?? format.toUpperCase()
-}
-
-function App() {
-  const [clientOrderRef, setClientOrderRef] = useState(makeUuid)
-  const [orderId, setOrderId] = useState<string | null>(null)
-  const [submissionState, setSubmissionState] = useState<SubmissionState>('idle')
-  const [items, setItems] = useState<CollectedBarcode[]>([])
-  const [manualValue, setManualValue] = useState('')
-  const [manualError, setManualError] = useState('')
-  const [cameraError, setCameraError] = useState('')
-  const [audioError, setAudioError] = useState('')
-  const [snapshotFeedback, setSnapshotFeedback] = useState<SnapshotFeedback>(null)
-  const [isCameraActive, setIsCameraActive] = useState(false)
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment')
-  const [selectedDeviceId, setSelectedDeviceId] = useState('')
-
-  const devices = useDevices()
-  const isLocked = orderId !== null || submissionState === 'submitted'
-  const cameraConstraints = useMemo<MediaTrackConstraints>(
-    () => selectedDeviceId
-      ? { deviceId: { exact: selectedDeviceId } }
-      : { facingMode: { ideal: facingMode } },
-    [facingMode, selectedDeviceId],
-  )
-
-  const appendItem = (value: string, format: string | null, entryMethod: EntryMethod) => {
-    const barcode: CollectedBarcode = {
-      id: makeUuid(),
-      value,
-      format,
-      entryMethod,
-      scannedAt: new Date().toISOString(),
-      status: 'pending',
-    }
-    setItems((current) => [...current, barcode])
+  function signOut() {
+    clearDraft()
+    clearSession()
+    setToken(null)
+    setSession(null)
+    setNotice('')
+    setRoute({ name: 'home' })
   }
 
-  const isDuplicate = (value: string) => items.some((item) => item.value === value)
-
-  const handleScan = (detectedCodes: IDetectedBarcode[]) => {
-    if (isLocked) return
-    const detectedCode = detectedCodes.find((code) => code.rawValue.trim())
-    if (!detectedCode) return
-
-    const value = detectedCode.rawValue.trim()
-    if (isDuplicate(value)) {
-      setSnapshotFeedback('duplicate')
-      setManualError('This barcode is already in the current order.')
-      return
-    }
-
-    appendItem(value, barcodeFormatName(detectedCode.format), 'camera')
-    setSnapshotFeedback('found')
-    setManualError('')
-    navigator.vibrate?.(60)
-    void playScannerBeep('success').catch((error: unknown) => {
-      setAudioError(error instanceof Error ? error.message : 'Could not play the scanner confirmation sound.')
-    })
-  }
-
-  const startScanning = async () => {
-    setCameraError('')
-    setAudioError('')
-    try {
-      await resumeScannerAudio()
-    } catch (error) {
-      setAudioError(error instanceof Error ? error.message : 'Could not enable scanner audio.')
-    }
-    setIsCameraActive(true)
-  }
-
-  const toggleScanning = () => {
-    if (isCameraActive) {
-      setIsCameraActive(false)
-      return
-    }
-    void startScanning()
-  }
-
-  const handleCameraError = (error: IScannerError) => {
-    setCameraError(error.message)
-    setIsCameraActive(false)
-  }
-
-  const addManualCode = (event?: FormEvent) => {
-    event?.preventDefault()
-    if (isLocked) return
-    const value = manualValue.trim()
-    if (!value) {
-      setManualError('Enter a barcode value.')
-      return
-    }
-    if (isDuplicate(value)) {
-      setManualError('This barcode is already in the current order.')
-      return
-    }
-    appendItem(value, null, 'manual')
-    setManualValue('')
-    setManualError('')
-  }
-
-  const removeItem = (id: string) => {
-    if (isLocked) return
-    setItems((current) => current.filter((item) => item.id !== id))
-  }
-
-  const submitOrder = async () => {
-    if (isLocked || items.length === 0) return
-    setSubmissionState('submitting')
-
-    const idempotencyKey = makeUuid()
-    const token = import.meta.env.VITE_API_TOKEN || localStorage.getItem('barcode_api_token') || ''
-    const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || ''
-
-    try {
-      const response = await fetch(`${baseUrl}/api/orders`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'Idempotency-Key': idempotencyKey,
-        },
-        body: JSON.stringify({
-          clientOrderRef,
-          source: 'camera_snapshot',
-          barcodes: items.map(({ value, format, entryMethod, scannedAt }) => ({ value, format, entryMethod, scannedAt })),
-        }),
+  // A stored token can die while the app is closed, so the first request after
+  // opening it decides whether the session is still good.
+  useEffect(() => {
+    if (!session) return
+    api
+      .me()
+      .then((answer) => {
+        const next = { token: session.token, user: answer.user }
+        saveSession(next)
+        setSession(next)
       })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-      if (!response.ok) throw new Error(`Server returned ${response.status}`)
-      const data = await response.json()
-      const generatedOrderId = data.orderId || data.id
-      if (!generatedOrderId) throw new Error('Response did not include an order ID')
+  useEffect(() => {
+    const handler = () => signOut()
+    window.addEventListener('pos:unauthorized', handler)
+    return () => window.removeEventListener('pos:unauthorized', handler)
+  }, [])
 
-      setItems((current) => current.map((item) => ({ ...item, status: 'synced' })))
-      setOrderId(String(generatedOrderId))
-      setSubmissionState('submitted')
-      setIsCameraActive(false)
-    } catch (error) {
-      setItems((current) => current.map((item) => item.status === 'pending' ? { ...item, status: 'error' } : item))
-      setSubmissionState('error')
-      setCameraError(error instanceof Error ? error.message : 'Could not create the order.')
-    }
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  if (!session) {
+    return (
+      <Login
+        onSignedIn={(next) => {
+          setToken(next.token)
+          setSession(next)
+          setRoute({ name: 'home' })
+        }}
+      />
+    )
   }
 
-  const startNewOrder = () => {
-    setIsCameraActive(false)
-    setClientOrderRef(makeUuid())
-    setOrderId(null)
-    setSubmissionState('idle')
-    setItems([])
-    setManualValue('')
-    setManualError('')
-    setCameraError('')
-    setSnapshotFeedback(null)
+  if (session.user.role === 'superadmin') {
+    return <Tables onSignOut={signOut} />
+  }
+
+  function startNewOrder() {
+    const draft = loadDraft()
+    if (draft && draftHasContent(draft)) {
+      setRestoring(draft)
+      return
+    }
+    clearDraft()
+    setRoute({ name: 'customer', clientRef: newClientRef(), customer: emptyCustomer() })
+  }
+
+  function orderSaved(orderNumber: number) {
+    setRefreshKey((value) => value + 1)
+    setNotice(`Order ${orderNumber} saved`)
+    setRoute({ name: 'home' })
+  }
+
+  if (route.name === 'order') {
+    return (
+      <OrderDetail
+        orderId={route.id}
+        refreshKey={refreshKey}
+        onBack={() => setRoute({ name: 'home' })}
+        onChanged={(message) => {
+          setRefreshKey((value) => value + 1)
+          if (message) setNotice(message)
+          setRoute({ name: 'home' })
+        }}
+        onEdit={(order) =>
+          setRoute({
+            name: 'scan',
+            clientRef: order.clientRef,
+            customer: order.customer,
+            items: order.items.map((item) => ({
+              barcode: item.barcode,
+              quantity: String(item.quantity),
+              rate: item.rate,
+            })),
+            orderId: order.id,
+          })
+        }
+      />
+    )
+  }
+
+  if (route.name === 'users') {
+    return <AdminUsers onBack={() => setRoute({ name: 'home' })} />
+  }
+
+  if (route.name === 'customer') {
+    return (
+      <CustomerStep
+        customer={route.customer}
+        onChange={(customer) => {
+          saveDraft({ clientRef: route.clientRef, customer, items: [] })
+          setRoute({ ...route, customer })
+        }}
+        onBack={() => setRoute({ name: 'home' })}
+        onContinue={() => setRoute({ name: 'scan', clientRef: route.clientRef, customer: route.customer, items: [] })}
+      />
+    )
+  }
+
+  if (route.name === 'scan') {
+    return (
+      <ScanStep
+        customer={route.customer}
+        clientRef={route.clientRef}
+        items={route.items}
+        orderId={route.orderId}
+        onBack={() =>
+          setRoute(route.orderId ? { name: 'order', id: route.orderId } : { name: 'customer', clientRef: route.clientRef, customer: route.customer })
+        }
+        onSaved={(orderNumber) => {
+          // An edit came from the order's own screen, so it goes back there; a
+          // new order goes back to the day's list.
+          if (route.orderId) {
+            setRefreshKey((value) => value + 1)
+            setNotice(`Order ${orderNumber} updated`)
+            setRoute({ name: 'order', id: route.orderId })
+            return
+          }
+          orderSaved(orderNumber)
+        }}
+      />
+    )
   }
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand-mark" aria-hidden="true"><span /></div>
-        <div>
-          <p className="eyebrow">NEW ORDER</p>
-          <h1>Barcode Capture</h1>
-        </div>
-        <div className="order-ref" title={clientOrderRef}>
-          <span>Client reference</span>
-          <strong>{clientOrderRef.slice(0, 8)}…</strong>
-        </div>
-      </header>
+    <Page>
+      <Home
+        session={session}
+        notice={notice}
+        refreshKey={refreshKey}
+        onOpenOrder={(id) => setRoute({ name: 'order', id })}
+        onNewOrder={startNewOrder}
+        onUsers={() => setRoute({ name: 'users' })}
+        onSignOut={signOut}
+      />
 
-      {isLocked ? (
-        <section className="submitted-banner" role="status">
-          <div className="success-icon">✓</div>
-          <div>
-            <p>Order created</p>
-            <h2>Order ID: {orderId}</h2>
-          </div>
-          <button className="primary-button" type="button" onClick={startNewOrder}>Start New Order</button>
-        </section>
-      ) : null}
-
-      <div className="workspace">
-        <section className="camera-card" aria-label="Barcode camera capture">
-          <div className="card-heading">
-            <div>
-              <p className="step-label">STEP 01</p>
-              <h2>Scan a barcode</h2>
-            </div>
-            <span className="live-status"><i /> {isCameraActive ? 'Scanning' : 'Camera off'}</span>
-          </div>
-
-          <div className="camera-frame">
-            {isCameraActive && !isLocked ? (
-              <Scanner
-                onScan={handleScan}
-                onError={handleCameraError}
-                constraints={cameraConstraints}
-                allowMultiple
-                scanDelay={1000}
-                sound={false}
-                components={{ finder: true, torch: true, zoom: true }}
-                classNames={{ container: 'scanner-preview' }}
-                styles={{
-                  container: { width: '100%', height: '100%' },
-                  video: { width: '100%', height: '100%', objectFit: 'cover' },
-                }}
-              />
-            ) : (
-              <div className="camera-placeholder">
-                <div className="scan-icon">⌗</div>
-                <p>Camera preview inactive</p>
-              </div>
-            )}
-            <div className="framing-guide" aria-hidden="true"><i /><i /><i /><i /></div>
-          </div>
-
-          {cameraError ? <p className="camera-error" role="alert">{cameraError}</p> : null}
-          {audioError ? <p className="camera-error" role="alert">{audioError}</p> : null}
-
-          <div className="camera-actions">
-            <button
-              type="button"
-              className="icon-button"
+      <Sheet
+        open={restoring !== null}
+        title="You have an unsaved order"
+        onClose={() => setRestoring(null)}
+        footer={
+          <>
+            <PrimaryButton
               onClick={() => {
-                setSelectedDeviceId('')
-                setFacingMode((current) => current === 'environment' ? 'user' : 'environment')
+                const draft = restoring
+                setRestoring(null)
+                if (!draft) return
+                setRoute({
+                  name: 'scan',
+                  clientRef: draft.clientRef,
+                  customer: draft.customer,
+                  items: draft.items,
+                })
               }}
-              disabled={isLocked || !isCameraActive}
-              aria-label="Switch camera"
-            >↻</button>
-            <button
-              type="button"
-              className="capture-button"
-              onClick={toggleScanning}
-              disabled={isLocked}
             >
-              {isCameraActive ? 'Stop Scanning' : 'Start Scanning'}
-            </button>
-          </div>
-
-          <div className="camera-select-row">
-            <label htmlFor="camera-select">Camera</label>
-            <select
-              id="camera-select"
-              value={selectedDeviceId}
-              onChange={(event) => setSelectedDeviceId(event.target.value)}
-              disabled={isLocked || devices.length === 0}
+              Restore it
+            </PrimaryButton>
+            <SecondaryButton
+              onClick={() => {
+                clearDraft()
+                setRestoring(null)
+                setRoute({ name: 'customer', clientRef: newClientRef(), customer: emptyCustomer() })
+              }}
             >
-              <option value="">Default camera</option>
-              {devices.map((device, index) => (
-                <option key={device.deviceId} value={device.deviceId}>
-                  {device.label || `Camera ${index + 1}`}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {snapshotFeedback ? (
-            <div className={`snapshot-feedback ${snapshotFeedback}`} role="status">
-              {snapshotFeedback === 'found' && 'Barcode found and added'}
-              {snapshotFeedback === 'duplicate' && 'Duplicate barcode ignored'}
-            </div>
-          ) : null}
-
-          <form className="manual-form" onSubmit={addManualCode}>
-            <label htmlFor="manual-code">Or enter manually</label>
-            <div className="manual-row">
-              <input
-                id="manual-code"
-                value={manualValue}
-                onChange={(event) => { setManualValue(event.target.value); setManualError('') }}
-                placeholder="Enter barcode value"
-                disabled={isLocked}
-                className={manualError ? 'needs-attention' : ''}
-                aria-invalid={Boolean(manualError)}
-                aria-describedby="manual-error"
-              />
-              <button type="submit" className="add-button" disabled={isLocked}>Add Code</button>
-            </div>
-            {manualError ? <p id="manual-error" className="inline-error">{manualError}</p> : null}
-          </form>
-        </section>
-
-        <section className="items-card" aria-label="Collected barcodes">
-          <div className="card-heading">
-            <div>
-              <p className="step-label">STEP 02</p>
-              <h2>Collected items</h2>
-            </div>
-            <span className="count-badge"><strong>{items.length}</strong> items</span>
-          </div>
-
-          <div className="item-list">
-            {items.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-bars">▥<br />▥</div>
-                <p>No barcodes collected yet</p>
-                <span>Capture or enter a barcode to begin</span>
-              </div>
-            ) : items.map((item, index) => (
-              <article className="barcode-item" key={item.id}>
-                <div className="item-number">{String(index + 1).padStart(2, '0')}</div>
-                <div className="item-details">
-                  <strong>{item.value}</strong>
-                  <span>{item.format ?? 'format unknown'} · {item.entryMethod}</span>
-                </div>
-                <span className={`item-status ${item.status}`}>{item.status}</span>
-                {!isLocked ? <button type="button" className="remove-button" onClick={() => removeItem(item.id)} aria-label={`Remove ${item.value}`}>×</button> : null}
-              </article>
-            ))}
-          </div>
-
-          <div className="submit-area">
-            {submissionState === 'error' ? <p className="submission-error">Submission failed. Review the items and try again.</p> : null}
-            <button type="button" className="primary-button submit-button" onClick={() => void submitOrder()} disabled={isLocked || items.length === 0 || submissionState === 'submitting'}>
-              {submissionState === 'submitting' ? 'Creating Order…' : 'Create Order & Submit Barcodes'}
-            </button>
-          </div>
-        </section>
-      </div>
-    </main>
+              Discard and start fresh
+            </SecondaryButton>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-muted">
+          {restoring && restoring.customer.name.trim() !== ''
+            ? `${restoring.customer.name} · ${restoring.items.length} item${restoring.items.length === 1 ? '' : 's'} scanned`
+            : 'An order was started on this phone and never saved.'}
+        </p>
+      </Sheet>
+    </Page>
   )
 }
-
-export default App

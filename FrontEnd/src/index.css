@@ -1,22 +1,84 @@
 @import "tailwindcss";
 
-/* The palette is deliberately small: paper, surface, ink, one accent, and
-   three states. Nothing decorative. */
-@theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+/* Two faces, self-hosted and subset to the characters this app can show.
+   Archivo sets headings and every figure, Plex Sans sets the rest. Both are
+   swapped in, and only the two faces the first screen needs are preloaded. */
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 
-  --color-paper: #f6f5f2;
-  --color-surface: #ffffff;
-  --color-ink: #17191c;
-  --color-muted: #6f7581;
-  --color-line: #e7e5e0;
-  --color-accent: #0f7a63;
-  --color-accent-ink: #0b5d4b;
-  --color-accent-soft: #e6f2ee;
-  --color-warn: #a05a06;
-  --color-warn-soft: #fbf1e0;
-  --color-danger: #b42318;
-  --color-danger-soft: #fdecea;
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plex Sans";
+  src: url("/fonts/plex-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plex Sans";
+  src: url("/fonts/plex-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Six semantic tokens and one state colour. Nothing else is allowed to carry a
+   value: a colour that is not one of these does not exist in the app. */
+@theme {
+  --font-sans: "Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo", "Plex Sans", ui-sans-serif, sans-serif;
+
+  --color-paper: #f2f0ea;
+  --color-surface: #fffdf8;
+  --color-ink: #15171a;
+  --color-muted: #575d64;
+  --color-line: #cdc7b8;
+  --color-accent: #0b5b46;
+  --color-danger: #9e2116;
+
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.3;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.4;
+  --text-row: 1.0625rem;
+  --text-row--line-height: 1.25;
+  --text-row--letter-spacing: -0.01em;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.02em;
+  --text-figure: 1.75rem;
+  --text-figure--line-height: 1.1;
+  --text-figure--letter-spacing: -0.02em;
+}
+
+/* Every number in the app goes through this: totals, quantities, order
+   numbers, barcodes, rates. Tabular figures so a column of money lines up. */
+@utility num {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: -0.01em;
 }
 
 @layer base {
@@ -29,11 +91,27 @@
     background: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
   }
 
-  /* A tapped button should never flash grey on a phone. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  /* A tapped button should never flash grey on a phone, but a keyboard focus
+     must still be visible. */
   button {
     -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }

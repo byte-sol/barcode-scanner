@@ -18,13 +18,13 @@ export function TopBar({
   action?: ReactNode
 }) {
   return (
-    <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-paper/95 px-2 py-2 backdrop-blur">
+    <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-paper px-2 py-2.5">
       {onBack ? (
         <button
           type="button"
           onClick={onBack}
           aria-label="Back"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink active:bg-line"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink active:bg-line/40"
         >
           <ChevronLeft />
         </button>
@@ -32,8 +32,8 @@ export function TopBar({
         <span className="w-2" />
       )}
       <div className="min-w-0 flex-1 px-1">
-        <h1 className="truncate text-lg font-semibold leading-tight">{title}</h1>
-        {subtitle ? <p className="truncate text-xs text-muted">{subtitle}</p> : null}
+        <h1 className="truncate text-[1.1875rem] leading-tight">{title}</h1>
+        {subtitle ? <p className="truncate text-label text-muted">{subtitle}</p> : null}
       </div>
       {action}
     </header>
@@ -44,7 +44,7 @@ export function PrimaryButton({ className = '', ...props }: ButtonHTMLAttributes
   return (
     <button
       {...props}
-      className={`h-14 w-full rounded-2xl bg-accent text-base font-semibold text-white transition-colors active:bg-accent-ink disabled:bg-line disabled:text-muted ${className}`}
+      className={`h-14 w-full rounded-md bg-accent text-[0.9375rem] font-semibold text-surface transition-colors active:bg-ink disabled:bg-line disabled:text-muted ${className}`}
     />
   )
 }
@@ -57,7 +57,7 @@ export function SecondaryButton({
   return (
     <button
       {...props}
-      className={`h-14 w-full rounded-2xl border border-line bg-surface text-base font-semibold active:bg-paper disabled:text-muted ${
+      className={`h-14 w-full rounded-md border border-line bg-surface text-[0.9375rem] font-medium active:bg-paper disabled:text-muted ${
         tone === 'danger' ? 'text-danger' : 'text-ink'
       } ${className}`}
     />
@@ -73,7 +73,7 @@ export function GhostButton({
   return (
     <button
       {...props}
-      className={`h-11 rounded-xl px-3 text-sm font-medium active:bg-line disabled:text-line ${tones[tone]} ${className}`}
+      className={`h-11 rounded-md px-3 text-meta font-medium active:bg-line/40 disabled:text-line ${tones[tone]} ${className}`}
     />
   )
 }
@@ -99,12 +99,12 @@ export function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-medium tracking-wide text-muted uppercase">{label}</span>
+      <span className="mb-1.5 block text-label font-medium text-muted">{label}</span>
       {children}
       {error ? (
-        <span className="mt-1 block text-xs text-danger">{error}</span>
+        <span className="mt-1 block text-label text-danger">{error}</span>
       ) : hint ? (
-        <span className="mt-1 block text-xs text-muted">{hint}</span>
+        <span className="mt-1 block text-label text-muted">{hint}</span>
       ) : null}
     </label>
   )
@@ -118,8 +118,8 @@ export function TextInput({
   return (
     <input
       {...props}
-      className={`h-12 w-full rounded-xl border border-line bg-surface px-3 text-ink outline-none placeholder:text-muted/70 focus:border-accent ${
-        big ? 'text-lg' : 'text-base'
+      className={`h-12 w-full rounded-md border border-line bg-surface px-3 text-ink outline-none placeholder:text-muted/60 focus:border-accent focus:outline-none ${
+        big ? 'num text-[1.125rem]' : 'text-[0.9375rem]'
       } ${className}`}
     />
   )
@@ -129,7 +129,7 @@ export function TextArea({ className = '', ...props }: TextareaHTMLAttributes<HT
   return (
     <textarea
       {...props}
-      className={`w-full resize-none rounded-xl border border-line bg-surface px-3 py-3 text-base text-ink outline-none placeholder:text-muted/70 focus:border-accent ${className}`}
+      className={`w-full resize-none rounded-md border border-line bg-surface px-3 py-3 text-[0.9375rem] text-ink outline-none placeholder:text-muted/60 focus:border-accent focus:outline-none ${className}`}
     />
   )
 }
@@ -149,24 +149,28 @@ export function Sheet({
 }) {
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40" onClick={onClose}>
+    <div className="fixed inset-0 z-30 flex items-end justify-center bg-ink/45" onClick={onClose}>
       <div
-        className="w-full max-w-[480px] rounded-t-3xl bg-paper shadow-2xl"
+        className="w-full max-w-[480px] rounded-t-xl border-t border-line bg-surface"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-1">
-          <h2 className="text-base font-semibold">{title}</h2>
+        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+          <h2 className="text-[1.0625rem] leading-tight">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid h-11 w-11 place-items-center rounded-full text-muted active:bg-line"
+            className="grid h-11 w-11 place-items-center rounded-md text-muted active:bg-line/40"
           >
             <CloseIcon />
           </button>
         </div>
-        <div className="max-h-[62dvh] overflow-y-auto px-4 pb-4">{children}</div>
-        {footer ? <div className="space-y-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{footer}</div> : null}
+        <div className="max-h-[58dvh] overflow-y-auto px-4 py-4">{children}</div>
+        {footer ? (
+          <div className="space-y-2 border-t border-line px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            {footer}
+          </div>
+        ) : null}
       </div>
     </div>
   )
@@ -200,7 +204,7 @@ export function Confirm({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className="h-14 w-full rounded-2xl bg-danger-soft text-base font-semibold text-danger disabled:text-muted"
+            className="h-14 w-full rounded-md bg-danger text-[0.9375rem] font-semibold text-surface disabled:bg-line disabled:text-muted"
           >
             {busy ? 'Working…' : confirmLabel}
           </button>
@@ -210,19 +214,21 @@ export function Confirm({
         </>
       }
     >
-      <p className="text-sm leading-relaxed text-muted">{message}</p>
+      <p className="text-meta text-ink">{message}</p>
     </Sheet>
   )
 }
 
 export function Chip({ tone = 'neutral', children }: { tone?: 'neutral' | 'good' | 'warn'; children: ReactNode }) {
   const tones = {
-    neutral: 'bg-paper text-muted',
-    good: 'bg-accent-soft text-accent-ink',
-    warn: 'bg-warn-soft text-warn',
+    neutral: 'border-line text-muted',
+    good: 'border-accent text-accent',
+    warn: 'border-ink/40 text-ink',
   }
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${tones[tone]}`}>
+    <span
+      className={`inline-flex items-center rounded border px-2 py-0.5 text-label font-medium whitespace-nowrap ${tones[tone]}`}
+    >
       {children}
     </span>
   )
@@ -230,50 +236,50 @@ export function Chip({ tone = 'neutral', children }: { tone?: 'neutral' | 'good'
 
 export function EmptyState({ title, hint }: { title: string; hint: string }) {
   return (
-    <div className="rounded-2xl border border-dashed border-line px-5 py-10 text-center">
-      <p className="text-base font-medium">{title}</p>
-      <p className="mt-1 text-sm text-muted">{hint}</p>
+    <div className="border-t border-line px-1 py-12">
+      <p className="text-row text-ink">{title}</p>
+      <p className="mt-1 text-meta text-muted">{hint}</p>
     </div>
   )
 }
 
 export function ErrorNote({ message }: { message: string }) {
   if (!message) return null
-  return <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{message}</p>
+  return <p className="border-l-2 border-danger py-1 pl-3 text-meta text-danger">{message}</p>
 }
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
-  return <p className="px-1 py-8 text-center text-sm text-muted">{label}</p>
+  return <p className="py-10 text-center text-meta text-muted">{label}</p>
 }
 
 export function ChevronLeft() {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M15 5l-7 7 7 7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
 
 export function ChevronRight() {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M7 5l7 7-7 7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
 
 export function CloseIcon() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>
   )
 }
 
 export function PlusIcon() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   )
 }

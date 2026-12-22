@@ -29,12 +29,12 @@ npm run lint
 | Screen | What it does |
 | --- | --- |
 | Sign in | Username and password. No email, no company key: the username decides the shop. |
-| Orders | The orders of one day, newest first, with a date stepper. Each row shows the number, customer, item count, total and bill state; the bill chip opens the bill sheet. |
+| Orders | The orders of one day, newest first, with a date stepper. Each row shows the number, customer, item count, total and bill state; the Set bill action opens the bill sheet. |
 | New order, step 1 | Customer name, phone, address. All three required. |
 | New order, step 2 | The scanning screen: camera, barcode/quantity/rate, the running list, and the three live totals in a sticky bar with the save button. |
 | Order | One order, read only, with the bill block. While the bill is pending the order can be edited or deleted; once billed only the bill number and amount can change. |
 | Team | Admins only: the shop's logins. Create, deactivate, reset password. |
-| Tables | Superadmin only: every table the API exposes, as cards, with add, edit and delete. |
+| Tables | Superadmin only: every table the API exposes, as a hairline list, with add, edit and delete. |
 
 ## Designed for a counter, not a desk
 
@@ -50,10 +50,27 @@ customer waiting.
 - The scan screen keeps the three totals and the save button fixed at the
   bottom, so nothing has to be scrolled to check or submit an order.
 - Numeric fields set `inputMode` so the phone opens the number pad.
-- One calm palette: paper, white cards, one green accent, amber for pending,
-  red only for destructive actions.
+- One calm palette, five tokens in `src/index.css`: paper, surface, ink, muted,
+  line, plus a green accent and a red used only for destructive actions.
 - Every destructive action asks once, in plain words: deleting an order,
   discarding a draft, deleting a table row.
+
+## Type and colour
+
+Six tokens live in the `@theme` block of `src/index.css` and nowhere else:
+`paper` (the page), `surface` (rows and inputs), `ink`, `muted`, `line` (every
+1px rule), `accent` (the one green) and `danger`. Text sizes are tokens too, so a
+row, a label and a figure stay in proportion across screens.
+
+Two faces, both self-hosted and subset to the characters this app prints:
+Archivo for headings, numbers and barcodes, IBM Plex Sans for everything else.
+Four woff2 files, about 37 KB together, `font-display: swap`, and the two that
+the first screen needs are preloaded in `index.html`. No CDN, nothing fetched
+from Google.
+
+Numbers that get read at a glance (totals, counts, quantities, barcodes) carry
+the `num` utility: Archivo with `tabular-nums`, so digits line up in a column and
+a total does not jitter as it grows.
 
 ## The camera
 

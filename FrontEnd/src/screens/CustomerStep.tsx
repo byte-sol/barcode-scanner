@@ -20,35 +20,39 @@ export function CustomerStep({
     <Page>
       <TopBar title="New order" subtitle="Step 1 of 2 · Customer" onBack={onBack} />
 
-      <main className="flex-1 space-y-4 px-4 pt-4 pb-32">
-        <Field label="Customer name">
-          <TextInput
-            value={customer.name}
-            onChange={(event) => onChange({ ...customer, name: event.target.value })}
-            placeholder="Ramesh Kumar"
-            autoFocus
-          />
-        </Field>
+      <main className="flex-1 px-4 pt-5 pb-32">
+        <div className="space-y-5">
+          <Field label="Customer name">
+            <TextInput
+              value={customer.name}
+              onChange={(event) => onChange({ ...customer, name: event.target.value })}
+              placeholder="Ramesh Kumar"
+              autoFocus
+            />
+          </Field>
 
-        <Field label="Phone">
-          <TextInput
-            value={customer.phone}
-            onChange={(event) => onChange({ ...customer, phone: event.target.value })}
-            inputMode="tel"
-            placeholder="98765 43210"
-          />
-        </Field>
+          <Field label="Phone">
+            <TextInput
+              value={customer.phone}
+              onChange={(event) => onChange({ ...customer, phone: event.target.value })}
+              inputMode="tel"
+              placeholder="98765 43210"
+            />
+          </Field>
 
-        <Field label="Address">
-          <TextArea
-            value={customer.address}
-            onChange={(event) => onChange({ ...customer, address: event.target.value })}
-            rows={3}
-            placeholder="House number, street, area"
-          />
-        </Field>
+          <Field label="Address">
+            <TextArea
+              value={customer.address}
+              onChange={(event) => onChange({ ...customer, address: event.target.value })}
+              rows={3}
+              placeholder="House number, street, area"
+            />
+          </Field>
+        </div>
 
-        <p className="text-xs text-muted">All three go on the bill, so none of them can be skipped.</p>
+        <p className="mt-6 border-t border-line pt-3 text-label text-muted">
+          All three go on the bill, so none of them can be skipped.
+        </p>
       </main>
 
       <FooterBar>

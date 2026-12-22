@@ -16,8 +16,9 @@ import {
   TopBar,
 } from '../ui'
 
-// One order, read only. The bill is set here too, and while the order has no
-// bill it can still be edited or deleted.
+// One order, read like a receipt: who it is for, what is on it, what it comes
+// to, and the bill. While the bill is pending it can still be edited or
+// deleted; once billed only the bill number and amount change.
 export function OrderDetail({
   orderId,
   refreshKey,
@@ -85,66 +86,71 @@ export function OrderDetail({
         }
       />
 
-      <main className="flex-1 space-y-3 px-4 pt-3 pb-40">
-        {error ? <ErrorNote message={error} /> : null}
+      <main className="flex-1 pb-40">
+        {error ? (
+          <div className="px-4 pt-3">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
+
         {loading || !order ? (
           <Loading />
         ) : (
           <>
-            <section className="rounded-2xl bg-surface p-4">
-              <p className="text-xl leading-tight font-semibold">{order.customer.name}</p>
-              <a href={`tel:${order.customer.phone}`} className="mt-1 block text-base text-accent">
+            <section className="px-4 pt-4">
+              <p className="text-title">{order.customer.name}</p>
+              <a href={`tel:${order.customer.phone}`} className="num mt-1 inline-block text-[1.0625rem] text-accent">
                 {order.customer.phone}
               </a>
-              <p className="mt-2 text-sm leading-relaxed text-muted">{order.customer.address}</p>
+              <p className="mt-2 max-w-[34ch] text-meta leading-relaxed text-muted">{order.customer.address}</p>
             </section>
 
-            <section className="rounded-2xl bg-surface">
-              <ul>
-                {order.items.map((item, index) => (
-                  <li
-                    key={item.id}
-                    className={`flex items-center gap-3 px-4 py-3 ${index > 0 ? 'border-t border-line' : ''}`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-base font-medium">{item.barcode}</p>
-                      <p className="text-sm text-muted">
-                        {item.quantity} × {money(item.rate)}
+            <section className="mt-5 border-y border-line bg-surface">
+              <ul className="divide-y divide-line">
+                {order.items.map((item) => (
+                  <li key={item.id} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="num truncate text-[0.9375rem]">{item.barcode}</p>
+                      <p className="mt-0.5 text-label text-muted">
+                        <span className="num">{item.quantity}</span> × <span className="num">{money(item.rate)}</span>
                       </p>
                     </div>
-                    <p className="shrink-0 font-semibold tabular-nums">{money(item.value)}</p>
+                    <p className="num text-[1.0625rem]">{money(item.value)}</p>
                   </li>
                 ))}
               </ul>
-              <div className="flex items-center justify-between border-t border-line px-4 py-4">
-                <p className="text-sm text-muted">
-                  {order.totals.itemCount} items · {order.totals.totalQuantity} qty
+
+              <div className="flex items-baseline justify-between gap-3 border-t border-line px-4 py-3.5">
+                <p className="text-label text-muted">
+                  <span className="num text-ink">{order.totals.itemCount}</span> items ·{' '}
+                  <span className="num text-ink">{order.totals.totalQuantity}</span> qty
                 </p>
-                <p className="text-2xl font-semibold tabular-nums">{money(order.totals.totalValue)}</p>
+                <p className="num text-figure font-bold">{money(order.totals.totalValue)}</p>
               </div>
             </section>
 
-            <section className="rounded-2xl bg-surface p-4">
-              <p className="text-xs font-medium tracking-wide text-muted uppercase">Bill</p>
+            <section className="px-4 pt-4">
+              <p className="text-label text-muted">Bill</p>
+
               {pending ? (
-                <p className="mt-2 text-sm text-muted">
+                <p className="mt-2 text-meta text-muted">
                   The bill number comes from your billing software. Set it with the button below.
                 </p>
               ) : (
-                <dl className="mt-3 space-y-2">
-                  <div className="flex items-baseline justify-between">
-                    <dt className="text-sm text-muted">Number</dt>
-                    <dd className="text-base font-medium">{order.bill.number}</dd>
+                <dl className="mt-2 divide-y divide-line border-t border-line">
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="text-meta text-muted">Number</dt>
+                    <dd className="num text-[1.0625rem]">{order.bill.number}</dd>
                   </div>
-                  <div className="flex items-baseline justify-between">
-                    <dt className="text-sm text-muted">Amount</dt>
-                    <dd className="text-base font-medium tabular-nums">{money(order.bill.amount)}</dd>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="text-meta text-muted">Amount</dt>
+                    <dd className="num text-[1.0625rem]">{money(order.bill.amount)}</dd>
                   </div>
                 </dl>
               )}
             </section>
 
-            <p className="px-1 text-xs text-muted">
+            <p className="mt-5 px-4 text-label text-muted">
               Opened {timeLabel(order.createdAt)}
               {order.updatedAt !== order.createdAt ? ` · changed ${timeLabel(order.updatedAt)}` : ''}
             </p>

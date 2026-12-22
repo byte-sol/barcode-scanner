@@ -113,9 +113,9 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
       {state === 'on' ? (
         <>
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
-            <div className="h-24 w-3/4 rounded-2xl border-2 border-white/55" />
+            <div className="h-24 w-3/4 border border-white/60" />
           </div>
-          <p className="absolute inset-x-0 bottom-2 text-center text-[11px] text-white/55">
+          <p className="absolute inset-x-0 bottom-2 text-center text-label text-white/60">
             {mode === 'native' ? 'Hold the barcode inside the frame' : 'Hold the barcode inside the frame'}
           </p>
         </>
@@ -123,7 +123,7 @@ export function Camera({ onScan }: { onScan: (code: string) => void }) {
         <div className="absolute inset-0 grid place-items-center px-6 text-center">
           <div>
             <p className="text-sm font-medium text-white/90">{title(state)}</p>
-            <p className="mt-1 text-xs leading-relaxed text-white/55">{hint(state)}</p>
+            <p className="mt-1 text-label leading-relaxed text-white/60">{hint(state)}</p>
           </div>
         </div>
       )}

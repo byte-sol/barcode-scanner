@@ -31,20 +31,19 @@ export function Login({ onSignedIn }: { onSignedIn: (session: Session) => void }
     <Page>
       <form onSubmit={submit} className="flex min-h-dvh flex-col px-6 pt-20 pb-6">
         <div className="flex-1">
-          <div className="grid h-12 w-12 place-items-center rounded-2xl bg-accent text-white">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M4 6v12M7.5 6v12M11 6v12M14.5 6v12M18 6v12M20.5 6v12"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-            </svg>
-          </div>
-          <h1 className="mt-6 text-2xl font-semibold">Sign in</h1>
-          <p className="mt-1 text-sm text-muted">Use the username your admin gave you.</p>
+          <svg width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true" className="text-ink">
+            <path
+              d="M1 1v18M4 1v18M8.5 1v18M11 1v18M15.5 1v18M19 1v18M22 1v18M26.5 1v18M29 1v18M33 1v18"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="square"
+            />
+          </svg>
 
-          <div className="mt-8 space-y-4">
+          <h1 className="mt-7 text-[1.75rem] leading-none">Sign in</h1>
+          <p className="mt-2 text-meta text-muted">Use the username your admin gave you.</p>
+
+          <div className="mt-9 space-y-5">
             <Field label="Username">
               <TextInput
                 value={username}
@@ -62,19 +61,23 @@ export function Login({ onSignedIn }: { onSignedIn: (session: Session) => void }
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 autoComplete="current-password"
-                placeholder="••••••••"
+                placeholder="password"
               />
             </Field>
           </div>
 
-          {error ? <div className="mt-4"><ErrorNote message={error} /></div> : null}
+          {error ? (
+            <div className="mt-5">
+              <ErrorNote message={error} />
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-3">
           <PrimaryButton type="submit" disabled={busy || !username.trim() || !password}>
             {busy ? 'Signing in…' : 'Sign in'}
           </PrimaryButton>
-          <p className="text-center text-xs text-muted">Forgot the password? Your admin can reset it.</p>
+          <p className="text-center text-label text-muted">Forgot the password? Your admin can reset it.</p>
         </div>
       </form>
     </Page>

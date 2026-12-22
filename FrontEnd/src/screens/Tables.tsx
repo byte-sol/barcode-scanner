@@ -157,8 +157,8 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
     <Page>
       <TopBar title="Tables" subtitle="Superadmin" action={<div className="pr-1"><GhostButton onClick={onSignOut}>Sign out</GhostButton></div>} />
 
-      <div className="border-b border-line px-4 pt-3 pb-3">
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4">
+      <div className="border-b border-line">
+        <div className="flex flex-wrap gap-x-1 px-2">
           {tables.map((item) => (
             <button
               key={item.name}
@@ -168,58 +168,67 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                 setSearch('')
                 setQuery('')
               }}
-              className={`h-11 shrink-0 rounded-full px-4 text-sm font-medium ${
-                item.name === table ? 'bg-ink text-white' : 'bg-surface text-muted'
+              className={`h-11 shrink-0 border-b-2 px-3 text-meta ${
+                item.name === table ? 'border-accent font-medium text-ink' : 'border-transparent text-muted'
               }`}
             >
               {item.name}
             </button>
           ))}
         </div>
-        <div className="mt-3">
+        <div className="px-4 pt-3 pb-3">
           <TextInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search this table"
             autoCapitalize="none"
           />
+          <p className="mt-2 text-label text-muted">
+            <span className="num">{total}</span> {total === 1 ? 'row' : 'rows'}
+            {rows.length < total ? ` · showing ${rows.length}` : ''}
+          </p>
         </div>
-        <p className="mt-2 text-xs text-muted">
-          {total} {total === 1 ? 'row' : 'rows'}
-          {rows.length < total ? ` · showing ${rows.length}` : ''}
-        </p>
       </div>
 
-      <main className="flex-1 space-y-3 px-4 pt-3 pb-32">
-        {error ? <ErrorNote message={error} /> : null}
+      <main className="flex-1 pb-32">
+        {error ? (
+          <div className="px-4 pt-3">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
         {loading && !error ? (
           <Loading />
         ) : rows.length === 0 ? (
-          <p className="px-1 py-8 text-center text-sm text-muted">Nothing in this table.</p>
+          <p className="px-4 py-10 text-meta text-muted">Nothing in this table.</p>
         ) : (
           <>
-            {info
-              ? rows.map((row, index) => {
-                  const key = keyOf(info, row)
-                  const id = Object.values(key).join('|') || String(index)
-                  return (
-                    <RowCard
-                      key={id}
-                      info={info}
-                      row={row}
-                      expanded={expanded === id}
-                      onToggle={() => setExpanded(expanded === id ? '' : id)}
-                      onEdit={() => {
-                        setSheetError('')
-                        setEditing(row)
-                      }}
-                      onDelete={() => setDeleting(row)}
-                    />
-                  )
-                })
-              : null}
+            <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
+              {info
+                ? rows.map((row, index) => {
+                    const key = keyOf(info, row)
+                    const id = Object.values(key).join('|') || String(index)
+                    return (
+                      <li key={id}>
+                        <RowCard
+                          info={info}
+                          row={row}
+                          expanded={expanded === id}
+                          onToggle={() => setExpanded(expanded === id ? '' : id)}
+                          onEdit={() => {
+                            setSheetError('')
+                            setEditing(row)
+                          }}
+                          onDelete={() => setDeleting(row)}
+                        />
+                      </li>
+                    )
+                  })
+                : null}
+            </ul>
             {rows.length < total ? (
-              <SecondaryButton onClick={loadMore}>Load more</SecondaryButton>
+              <div className="px-4 pt-4">
+                <SecondaryButton onClick={loadMore}>Load more</SecondaryButton>
+              </div>
             ) : null}
           </>
         )}
@@ -313,24 +322,24 @@ function RowCard({
   const key = info.primaryKey.map((column) => row[column] ?? '—').join(' · ')
 
   return (
-    <div className="rounded-2xl bg-surface p-4">
-      <div className="flex items-start justify-between gap-2">
+    <div className="px-4 py-3">
+      <div className="flex items-baseline justify-between gap-2">
         <button type="button" onClick={onToggle} className="min-w-0 flex-1 text-left">
-          <p className="truncate text-sm font-medium">{key}</p>
-          <p className="mt-0.5 text-xs text-muted">{expanded ? 'Tap to close' : 'Tap to see every field'}</p>
+          <p className="num truncate text-label text-muted">{key}</p>
+          <p className="mt-0.5 text-label text-muted">{expanded ? 'Tap to close' : 'Tap to see every field'}</p>
         </button>
-        <div className="flex shrink-0 gap-1">
+        <div className="-mr-3 flex shrink-0 gap-1">
           <GhostButton onClick={onEdit}>Edit</GhostButton>
           <GhostButton tone="danger" onClick={onDelete}>
             Delete
           </GhostButton>
         </div>
       </div>
-      <dl className="mt-3 space-y-1">
+      <dl className="mt-2 grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1">
         {shown.map((column) => (
-          <div key={column.name} className="flex gap-3 text-sm">
-            <dt className="w-28 shrink-0 truncate text-muted">{column.name}</dt>
-            <dd className="min-w-0 flex-1 truncate">{row[column.name] ?? '—'}</dd>
+          <div key={column.name} className="contents">
+            <dt className="truncate text-label text-muted">{column.name}</dt>
+            <dd className="min-w-0 truncate text-meta">{row[column.name] ?? '—'}</dd>
           </div>
         ))}
       </dl>
@@ -378,7 +387,7 @@ function RowForm({
       }
     >
       <div className="space-y-3">
-        {hint ? <p className="text-xs text-muted">{hint}</p> : null}
+        {hint ? <p className="text-label text-muted">{hint}</p> : null}
         {columns.map((column) => (
           <Field key={column.name} label={column.name} hint={column.type}>
             <TextInput

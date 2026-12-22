@@ -3,7 +3,6 @@ import { api, errorMessage } from '../api'
 import type { AdminUser } from '../api'
 import { timeLabel } from '../dates'
 import {
-  Chip,
   Confirm,
   ErrorNote,
   Field,
@@ -88,25 +87,21 @@ export function AdminUsers({ onBack }: { onBack: () => void }) {
         {loading ? (
           <Loading />
         ) : (
-          <ul className="space-y-3">
+          <ul className="divide-y divide-line border-y border-line bg-surface">
             {users.map((user) => (
-              <li key={user.id} className="rounded-2xl bg-surface p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-base font-semibold">{user.fullName}</p>
-                    <p className="truncate text-sm text-muted">@{user.username}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Chip tone={user.role === 'admin' ? 'good' : 'neutral'}>
-                      {user.role === 'admin' ? 'Admin' : 'User'}
-                    </Chip>
-                    {user.isActive ? null : <Chip tone="warn">Off</Chip>}
-                  </div>
+              <li key={user.id} className="px-4 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="min-w-0 truncate text-row font-medium">{user.fullName}</p>
+                  <p className="shrink-0 text-label text-muted">{user.role === 'admin' ? 'Admin' : 'User'}</p>
                 </div>
-                <p className="mt-2 text-xs text-muted">
+                <p className="mt-0.5 text-meta text-muted">
+                  @{user.username}
+                  {user.isActive ? '' : ' · deactivated'}
+                </p>
+                <p className="mt-0.5 text-label text-muted">
                   {user.lastLoginAt ? `Last signed in ${timeLabel(user.lastLoginAt)}` : 'Never signed in'}
                 </p>
-                <div className="mt-2 flex items-center justify-between">
+                <div className="-ml-3 mt-1 flex items-center gap-1">
                   <GhostButton onClick={() => setResetting(user)}>Reset password</GhostButton>
                   <GhostButton
                     tone={user.isActive ? 'danger' : 'accent'}
@@ -215,16 +210,16 @@ function NewUserSheet({ onClose, onCreated }: { onClose: () => void; onCreated: 
           <TextInput value={password} onChange={(event) => setPassword(event.target.value)} autoCapitalize="none" />
         </Field>
         <div>
-          <p className="mb-1.5 text-xs font-medium tracking-wide text-muted uppercase">Role</p>
-          <div className="flex rounded-xl bg-surface p-1">
+          <p className="mb-1.5 text-label font-medium text-muted">Role</p>
+          <div className="grid grid-cols-2 border border-line">
             {(['user', 'admin'] as const).map((option) => (
               <button
                 key={option}
                 type="button"
                 onClick={() => setRole(option)}
-                className={`h-11 flex-1 rounded-lg text-sm font-medium ${
-                  role === option ? 'bg-ink text-white' : 'text-muted'
-                }`}
+                className={`h-11 text-meta font-medium ${
+                  role === option ? 'bg-accent text-surface' : 'bg-surface text-muted'
+                } ${option === 'admin' ? 'border-l border-line' : ''}`}
               >
                 {option === 'user' ? 'Shop user' : 'Admin'}
               </button>

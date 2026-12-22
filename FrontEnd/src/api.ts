@@ -110,6 +110,9 @@ export interface TablePage {
   page: number
   pageSize: number
   total: number
+  // Every row in the table, whatever the filter kept. total is the filtered
+  // count, so the screen can say how many rows the filter hid.
+  tableTotal: number
   rows: Row[]
 }
 
@@ -139,7 +142,26 @@ export function setToken(value: string | null) {
   token = value
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+// A second identical GET while the first is still on its way joins that one
+// instead of opening another. Nothing is cached: once the answer arrives the
+// entry is gone, so the next call is a real request.
+const inFlight = new Map<string, Promise<unknown>>()
+
+function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const key = `${method} ${path}`
+  const running = method === 'GET' ? inFlight.get(key) : undefined
+  if (running) return running as Promise<T>
+
+  const promise = send<T>(method, path, body)
+  if (method === 'GET') {
+    inFlight.set(key, promise)
+    const forget = () => inFlight.delete(key)
+    promise.then(forget, forget)
+  }
+  return promise
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(BASE + path, {
     method,
     headers: {
@@ -214,10 +236,13 @@ export const api = {
 
   tables: () => request<{ tables: TableInfo[] }>('GET', '/api/superadmin/tables'),
 
-  tablePage: (name: string, page: number, search: string) =>
+  // filters is already a query string, built by the filter bar: f.<column>=...
+  tablePage: (name: string, page: number, search: string, filters = '') =>
     request<TablePage>(
       'GET',
-      `/api/superadmin/tables/${name}?page=${page}&pageSize=50${search ? `&q=${encodeURIComponent(search)}` : ''}`,
+      `/api/superadmin/tables/${name}?page=${page}&pageSize=50${search ? `&q=${encodeURIComponent(search)}` : ''}${
+        filters ? `&${filters}` : ''
+      }`,
     ),
 
   insertRow: (name: string, values: Record<string, string>) =>

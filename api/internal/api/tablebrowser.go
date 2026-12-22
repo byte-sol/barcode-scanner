@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/byte-sol/barcode-scanner/api/internal/db"
 )
@@ -157,18 +160,28 @@ func (s *Server) handleBrowseTable(w http.ResponseWriter, r *http.Request) {
 	page, pageSize := pageParams(r)
 
 	args := []any{}
-	where := ""
+	conditions := []string{}
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
 		var like []string
 		for _, c := range table.Columns {
 			if c.Type == "text" || c.Type == "character varying" {
-				args = append(args, "%"+q+"%")
-				like = append(like, quoteIdent(c.Name)+"::text ILIKE $"+strconv.Itoa(len(args)))
+				args = append(args, "%"+likeEscape(q)+"%")
+				like = append(like, quoteIdent(c.Name)+`::text ILIKE $`+strconv.Itoa(len(args))+` ESCAPE '\'`)
 			}
 		}
 		if len(like) > 0 {
-			where = " WHERE (" + strings.Join(like, " OR ") + ")"
+			conditions = append(conditions, "("+strings.Join(like, " OR ")+")")
 		}
+	}
+	filtered, err := filterClause(table, r.URL.Query(), &args)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_FILTER", err.Error())
+		return
+	}
+	conditions = append(conditions, filtered...)
+	where := ""
+	if len(conditions) > 0 {
+		where = " WHERE " + strings.Join(conditions, " AND ")
 	}
 
 	orderBy := strings.TrimSpace(r.URL.Query().Get("orderBy"))
@@ -179,6 +192,19 @@ func (s *Server) handleBrowseTable(w http.ResponseWriter, r *http.Request) {
 	direction := "ASC"
 	if strings.EqualFold(r.URL.Query().Get("dir"), "desc") {
 		direction = "DESC"
+	}
+
+	// Two counts in one statement: the rows the filter keeps, and the whole
+	// table, so the browser can say how many rows the filter hid.
+	var total, tableTotal int
+	countSQL := fmt.Sprintf(`SELECT count(*), count(*) FROM %s`, quoteIdent(table.Name))
+	if where != "" {
+		countSQL = fmt.Sprintf(`SELECT count(*) FILTER (WHERE %s), count(*) FROM %s`,
+			strings.Join(conditions, " AND "), quoteIdent(table.Name))
+	}
+	if err := s.DB.Pool.QueryRow(r.Context(), countSQL, args...).Scan(&total, &tableTotal); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not count the table")
+		return
 	}
 
 	args = append(args, pageSize, (page-1)*pageSize)
@@ -198,16 +224,111 @@ func (s *Server) handleBrowseTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var total int
-	countSQL := fmt.Sprintf(`SELECT count(*) FROM %s%s`, quoteIdent(table.Name), where)
-	if err := s.DB.Pool.QueryRow(r.Context(), countSQL, args[:len(args)-2]...).Scan(&total); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not count the table")
-		return
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"table": table.Name, "page": page, "pageSize": pageSize,
-		"total": total, "rows": records,
+		"total": total, "tableTotal": tableTotal, "rows": records,
 	})
+}
+
+// filterClause turns the browser's filter bar into SQL. One control is one query
+// parameter: f.<column> for a text match or a yes/no, f.<column>.min and .max
+// for a number, f.<column>.from and .to for a date. Every value is checked
+// against its column's type here, so a wrong value is a 400 and never a
+// database error, and a column that is not on the table is refused.
+func filterClause(table tableInfo, query url.Values, args *[]any) ([]string, error) {
+	parts := []string{}
+	for key, values := range query {
+		if !strings.HasPrefix(key, "f.") {
+			continue
+		}
+		name := strings.TrimPrefix(key, "f.")
+		op := ""
+		if dot := strings.LastIndex(name, "."); dot > 0 {
+			if suffix := name[dot+1:]; suffix == "min" || suffix == "max" || suffix == "from" || suffix == "to" {
+				op = suffix
+				name = name[:dot]
+			}
+		}
+		value := strings.TrimSpace(values[0])
+		if value == "" {
+			continue
+		}
+		column, ok := table.column(name)
+		if !ok {
+			return nil, fmt.Errorf("no column %s to filter on", name)
+		}
+		placeholder := "$" + strconv.Itoa(len(*args)+1)
+		switch {
+		case column.Type == "boolean":
+			if op != "" {
+				return nil, fmt.Errorf("%s is a yes/no column", name)
+			}
+			if _, err := strconv.ParseBool(value); err != nil {
+				return nil, fmt.Errorf("%s takes true or false", name)
+			}
+			*args = append(*args, value)
+			parts = append(parts, quoteIdent(name)+" = "+placeholder+"::boolean")
+		case isNumericType(column.Type):
+			if op == "from" || op == "to" {
+				return nil, fmt.Errorf("%s takes a minimum and a maximum", name)
+			}
+			if _, err := strconv.ParseFloat(value, 64); err != nil {
+				return nil, fmt.Errorf("%s takes a number", name)
+			}
+			*args = append(*args, value)
+			switch op {
+			case "min":
+				parts = append(parts, quoteIdent(name)+" >= "+placeholder+"::numeric")
+			case "max":
+				parts = append(parts, quoteIdent(name)+" <= "+placeholder+"::numeric")
+			default:
+				parts = append(parts, quoteIdent(name)+" = "+placeholder+"::numeric")
+			}
+		case isDateType(column.Type):
+			if op == "min" || op == "max" {
+				return nil, fmt.Errorf("%s takes a date range", name)
+			}
+			if _, err := time.Parse("2006-01-02", value); err != nil {
+				return nil, fmt.Errorf("%s takes a date like 2026-12-01", name)
+			}
+			*args = append(*args, value)
+			if op == "to" {
+				// A day picked in the filter includes that whole day.
+				parts = append(parts, quoteIdent(name)+" < "+placeholder+"::date + 1")
+			} else {
+				parts = append(parts, quoteIdent(name)+" >= "+placeholder+"::date")
+			}
+		default:
+			if op != "" {
+				return nil, fmt.Errorf("%s takes a text match", name)
+			}
+			*args = append(*args, "%"+likeEscape(value)+"%")
+			parts = append(parts, quoteIdent(name)+`::text ILIKE `+placeholder+` ESCAPE '\'`)
+		}
+	}
+	// Map order is random and the placeholders are numbered as they were built,
+	// so keep the parts in one fixed order and the arguments line up.
+	sort.Strings(parts)
+	return parts, nil
+}
+
+func isNumericType(name string) bool {
+	switch name {
+	case "smallint", "integer", "bigint", "numeric", "decimal", "real", "double precision":
+		return true
+	}
+	return false
+}
+
+func isDateType(name string) bool {
+	return name == "date" || strings.HasPrefix(name, "timestamp")
+}
+
+// likeEscape makes a typed % or _ a literal character instead of a wildcard.
+func likeEscape(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, "%", `\%`)
+	return strings.ReplaceAll(value, "_", `\_`)
 }
 
 // rowsLike is the part of pgx.Rows readRows uses.

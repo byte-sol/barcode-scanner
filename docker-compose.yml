@@ -1,0 +1,67 @@
+# /opt/pos/docker-compose.yml
+# One droplet, three containers: Caddy, the Go API, Postgres. The database has no
+# published port, so it is reachable only from this compose network.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pos
+      POSTGRES_USER: pos
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    command:
+      - postgres
+      - -c shared_buffers=128MB
+      - -c effective_cache_size=512MB
+      - -c work_mem=4MB
+      - -c maintenance_work_mem=64MB
+      - -c max_connections=20
+      - -c wal_buffers=4MB
+      - -c min_wal_size=256MB
+      - -c max_wal_size=1GB
+      - -c checkpoint_completion_target=0.9
+      - -c random_page_cost=1.1
+      - -c effective_io_concurrency=200
+      - -c max_parallel_workers_per_gather=0
+      - -c jit=off
+      - -c idle_in_transaction_session_timeout=30s
+      - -c log_min_duration_statement=500
+      - -c timezone=UTC
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pos -d pos"]
+      interval: 10s
+      retries: 5
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://pos:${DB_PASSWORD}@db:5432/pos
+      JWT_SECRET: ${JWT_SECRET}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      MIGRATIONS_DIR: /app/migrations
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - api
+
+volumes:
+  dbdata:
+  caddy_data:

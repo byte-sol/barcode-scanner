@@ -1,0 +1,6 @@
+# /opt/pos/Caddyfile
+# Caddy fetches and renews the certificate from Let's Encrypt on its own, which
+# is the reason for Caddy over nginx plus certbot.
+api.example.com {
+    reverse_proxy api:8080
+}

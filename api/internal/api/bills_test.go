@@ -78,7 +78,7 @@ func TestGeneratedBillLocksTheOrder(t *testing.T) {
 	}
 
 	status, body := call(t, http.MethodPut, "/api/orders/"+id, token, map[string]any{
-		"customer": map[string]any{"name": "A", "phone": "1", "address": "x"},
+		"customer": map[string]any{"name": "A", "phone": "1", "address1": "x"},
 		"items":    []map[string]any{{"barcode": "890", "quantity": 9, "rate": 9}},
 	})
 	if status != http.StatusConflict || errorCode(body) != "ORDER_LOCKED" {
@@ -87,7 +87,7 @@ func TestGeneratedBillLocksTheOrder(t *testing.T) {
 
 	// An admin is bound by the same rule.
 	status, body = call(t, http.MethodPut, "/api/orders/"+id, admin, map[string]any{
-		"customer": map[string]any{"name": "A", "phone": "1", "address": "x"},
+		"customer": map[string]any{"name": "A", "phone": "1", "address1": "x"},
 		"items":    []map[string]any{{"barcode": "890", "quantity": 9, "rate": 9}},
 	})
 	if status != http.StatusConflict || errorCode(body) != "ORDER_LOCKED" {

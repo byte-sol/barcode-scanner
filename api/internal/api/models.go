@@ -27,10 +27,14 @@ type loginResponse struct {
 	User      userJSON `json:"user"`
 }
 
+// customerJSON is who the order is for. The address is three lines of at most
+// 125 characters each: line 1 is required, lines 2 and 3 are optional.
 type customerJSON struct {
-	Name    string `json:"name"`
-	Phone   string `json:"phone"`
-	Address string `json:"address"`
+	Name     string `json:"name"`
+	Phone    string `json:"phone"`
+	Address1 string `json:"address1"`
+	Address2 string `json:"address2"`
+	Address3 string `json:"address3"`
 }
 
 type itemInput struct {

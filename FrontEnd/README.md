@@ -31,7 +31,7 @@ npm run lint
 | --- | --- |
 | Sign in | Username and password. No email, no company key: the username decides the shop. |
 | Orders | The orders of one day, newest first, with a date stepper. Each row shows the number, customer, item count, total and bill state. An admin sees the whole shop, a page at a time; a user sees only their own. |
-| New order, step 1 | Customer name, phone, address. All three required. |
+| New order, step 1 | Customer name, phone and the address in three lines. Name, phone and line 1 are required; lines 2 and 3 are optional and each line takes 125 characters. |
 | New order, step 2 | The scanning screen: camera, barcode/quantity/rate, the running list, and the three live totals in a sticky bar with the save button. |
 | Order | One order, read only, with the bill block. While the bill is pending the order can be edited or deleted; once a bill exists the order is closed. |
 | Team | Admins only: the shop's logins. Create, deactivate, reset password. |

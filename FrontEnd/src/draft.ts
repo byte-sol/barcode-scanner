@@ -22,18 +22,27 @@ export function newClientRef(): string {
 }
 
 export function emptyCustomer(): Customer {
-  return { name: '', phone: '', address: '' }
+  return { name: '', phone: '', address1: '', address2: '', address3: '' }
 }
 
 export function loadDraft(): Draft | null {
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as Draft
+    const parsed = JSON.parse(raw) as Draft & { customer?: Partial<Customer> & { address?: string } }
     if (!parsed.clientRef) return null
+    // A draft saved before the address was split into three lines holds one
+    // `address`; it becomes line 1, and the field itself is dropped.
+    const saved = parsed.customer ?? {}
     return {
       clientRef: parsed.clientRef,
-      customer: { ...emptyCustomer(), ...parsed.customer },
+      customer: {
+        name: saved.name ?? '',
+        phone: saved.phone ?? '',
+        address1: saved.address1 ?? saved.address ?? '',
+        address2: saved.address2 ?? '',
+        address3: saved.address3 ?? '',
+      },
       items: Array.isArray(parsed.items) ? parsed.items : [],
     }
   } catch {

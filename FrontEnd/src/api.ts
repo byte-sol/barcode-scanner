@@ -14,10 +14,14 @@ export interface User {
   lastLoginAt?: string
 }
 
+// The address is three lines of at most 125 characters each: line 1 is
+// required, lines 2 and 3 are optional.
 export interface Customer {
   name: string
   phone: string
-  address: string
+  address1: string
+  address2: string
+  address3: string
 }
 
 export interface Totals {

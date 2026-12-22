@@ -116,7 +116,7 @@ no bill numbering, one endpoint that stores the number the other software sends;
 admins manage every order of their company while users manage their own; barcode
 entry is camera-only on the frontend, so the API just accepts a string; the
 superadmin has full create, update and delete in the table browser; no backup job;
-no bill printing; customer phone and address are required.
+no bill printing; customer phone and the first address line are required (the address is three lines of VARCHAR(125)).
 
 Small changes:
 

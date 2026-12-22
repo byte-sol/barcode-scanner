@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -82,21 +83,21 @@ func TestOrderItemAndCustomerValidation(t *testing.T) {
 		{
 			name: "quantity zero",
 			body: map[string]any{"clientRef": uuid("v1"), "customer": map[string]any{
-				"name": "A", "phone": "1", "address": "x"},
+				"name": "A", "phone": "1", "address1": "x"},
 				"items": []map[string]any{{"barcode": "890", "quantity": 0, "rate": 10}}},
 			status: http.StatusBadRequest, code: "INVALID_ITEM",
 		},
 		{
 			name: "blank barcode",
 			body: map[string]any{"clientRef": uuid("v2"), "customer": map[string]any{
-				"name": "A", "phone": "1", "address": "x"},
+				"name": "A", "phone": "1", "address1": "x"},
 				"items": []map[string]any{{"barcode": "   ", "quantity": 1, "rate": 10}}},
 			status: http.StatusBadRequest, code: "INVALID_ITEM",
 		},
 		{
 			name: "duplicate barcode",
 			body: map[string]any{"clientRef": uuid("v3"), "customer": map[string]any{
-				"name": "A", "phone": "1", "address": "x"},
+				"name": "A", "phone": "1", "address1": "x"},
 				"items": []map[string]any{
 					{"barcode": "890", "quantity": 1, "rate": 10},
 					{"barcode": "890", "quantity": 2, "rate": 10}}},
@@ -105,13 +106,13 @@ func TestOrderItemAndCustomerValidation(t *testing.T) {
 		{
 			name: "no items",
 			body: map[string]any{"clientRef": uuid("v4"), "customer": map[string]any{
-				"name": "A", "phone": "1", "address": "x"}, "items": []map[string]any{}},
+				"name": "A", "phone": "1", "address1": "x"}, "items": []map[string]any{}},
 			status: http.StatusBadRequest, code: "EMPTY_ORDER",
 		},
 		{
 			name: "no phone",
 			body: map[string]any{"clientRef": uuid("v5"), "customer": map[string]any{
-				"name": "A", "address": "x"},
+				"name": "A", "address1": "x"},
 				"items": []map[string]any{{"barcode": "890", "quantity": 1, "rate": 10}}},
 			status: http.StatusBadRequest, code: "INVALID_CUSTOMER",
 		},
@@ -125,14 +126,14 @@ func TestOrderItemAndCustomerValidation(t *testing.T) {
 		{
 			name: "negative rate",
 			body: map[string]any{"clientRef": uuid("v7"), "customer": map[string]any{
-				"name": "A", "phone": "1", "address": "x"},
+				"name": "A", "phone": "1", "address1": "x"},
 				"items": []map[string]any{{"barcode": "890", "quantity": 1, "rate": -1}}},
 			status: http.StatusBadRequest, code: "INVALID_ITEM",
 		},
 		{
 			name: "clientRef is not a uuid",
 			body: map[string]any{"clientRef": "not-a-uuid", "customer": map[string]any{
-				"name": "A", "phone": "1", "address": "x"},
+				"name": "A", "phone": "1", "address1": "x"},
 				"items": []map[string]any{{"barcode": "890", "quantity": 1, "rate": 10}}},
 			status: http.StatusBadRequest, code: "INVALID_CLIENT_REF",
 		},
@@ -164,7 +165,7 @@ func TestBlankRateIsStoredAsZero(t *testing.T) {
 
 	body := map[string]any{
 		"clientRef": uuid("blankrate"),
-		"customer":  map[string]any{"name": "A", "phone": "1", "address": "x"},
+		"customer":  map[string]any{"name": "A", "phone": "1", "address1": "x"},
 		"items": []map[string]any{
 			{"barcode": "890", "quantity": 2, "rate": nil},
 			{"barcode": "891", "quantity": 3, "rate": 10},
@@ -242,7 +243,7 @@ func TestEditAndDeleteOrder(t *testing.T) {
 	id := created["id"].(string)
 
 	status, updated := call(t, http.MethodPut, "/api/orders/"+id, token, map[string]any{
-		"customer": map[string]any{"name": "Ravi K", "phone": "99999", "address": "New address"},
+		"customer": map[string]any{"name": "Ravi K", "phone": "99999", "address1": "New address"},
 		"items": []map[string]any{
 			{"barcode": "777", "quantity": 5, "rate": 2},
 		},
@@ -258,7 +259,7 @@ func TestEditAndDeleteOrder(t *testing.T) {
 		t.Fatalf("items after replace: %v", items)
 	}
 	customer, _ := updated["customer"].(map[string]any)
-	if customer["address"] != "New address" {
+	if customer["address1"] != "New address" {
 		t.Fatalf("customer was not replaced: %v", customer)
 	}
 
@@ -273,5 +274,50 @@ func TestEditAndDeleteOrder(t *testing.T) {
 	status, next := call(t, http.MethodPost, "/api/orders", token, orderBody(uuid("edit02"), "891"))
 	if status != http.StatusCreated || next["orderNumber"] != float64(2) {
 		t.Fatalf("number after a deletion: %d %v", status, next)
+	}
+}
+
+// The address is three lines of at most 125 characters: a line of exactly 125 is
+// stored, an empty line comes back empty, and a longer line is refused with a
+// message that names the line instead of failing in the database.
+func TestAddressIsThreeLinesOfOneHundredTwentyFiveCharacters(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+
+	exact := strings.Repeat("a", 125)
+	body := map[string]any{
+		"clientRef": uuid("addr01"),
+		"customer": map[string]any{
+			"name": "Ravi Kumar", "phone": "98765 43210",
+			"address1": exact, "address3": "Patiala 147001",
+		},
+		"items": []map[string]any{{"barcode": "890", "quantity": 1, "rate": 10}},
+	}
+	status, created := call(t, http.MethodPost, "/api/orders", token, body)
+	if status != http.StatusCreated {
+		t.Fatalf("a line of exactly 125 characters was refused: %d %v", status, created)
+	}
+
+	status, detail := call(t, http.MethodGet, "/api/orders/"+created["id"].(string), token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("get: %d %v", status, detail)
+	}
+	customer, _ := detail["customer"].(map[string]any)
+	if customer["address1"] != exact || customer["address2"] != "" || customer["address3"] != "Patiala 147001" {
+		t.Fatalf("the three address lines did not round-trip: %v", customer)
+	}
+
+	// One character more is refused by the API, not by the column.
+	body["clientRef"] = uuid("addr02")
+	body["customer"].(map[string]any)["address2"] = strings.Repeat("b", 126)
+	status, refused := call(t, http.MethodPost, "/api/orders", token, body)
+	if status != http.StatusBadRequest || errorCode(refused) != "INVALID_CUSTOMER" {
+		t.Fatalf("a line of 126 characters: %d %v", status, refused)
+	}
+	failure, _ := refused["error"].(map[string]any)
+	if message, _ := failure["message"].(string); !strings.Contains(message, "address line 2") {
+		t.Fatalf("the refusal does not say which line is too long: %v", refused)
 	}
 }

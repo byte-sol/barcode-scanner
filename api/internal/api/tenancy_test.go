@@ -30,7 +30,7 @@ func TestAnotherCompanysOrderIsNotFound(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/orders/" + id, nil},
 		{http.MethodPut, "/api/orders/" + id, map[string]any{
-			"customer": map[string]any{"name": "X", "phone": "1", "address": "y"},
+			"customer": map[string]any{"name": "X", "phone": "1", "address1": "y"},
 			"items":    []map[string]any{{"barcode": "1", "quantity": 1, "rate": 1}},
 		}},
 		{http.MethodDelete, "/api/orders/" + id, nil},
@@ -85,7 +85,7 @@ func TestAdminsManageTheWholeCompanyUsersManageTheirOwn(t *testing.T) {
 		t.Fatalf("admin read: %d %v", status, body)
 	}
 	status, updated := call(t, http.MethodPut, "/api/orders/"+id, boss, map[string]any{
-		"customer": map[string]any{"name": "Ravi Kumar", "phone": "98765", "address": "Edited by admin"},
+		"customer": map[string]any{"name": "Ravi Kumar", "phone": "98765", "address1": "Edited by admin"},
 		"items":    []map[string]any{{"barcode": "890", "quantity": 4, "rate": 25}},
 	})
 	if status != http.StatusOK {
@@ -122,7 +122,7 @@ func TestAdminOrdersTotalsCoverAllPages(t *testing.T) {
 	ctx := context.Background()
 	if _, err := testDatabase.Pool.Exec(ctx, `
 		INSERT INTO orders (company_key, order_number, client_ref, customer_name,
-		                    customer_phone, customer_address, created_at, updated_at)
+		                    customer_phone, customer_address1, created_at, updated_at)
 		SELECT 'SHOP000001', n, gen_random_uuid(), 'Customer ' || n,
 		       '9876543210', 'Address', '2026-12-22 12:00:00+05:30', '2026-12-22 12:00:00+05:30'
 		  FROM generate_series(1, 51) AS n`); err != nil {

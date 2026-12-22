@@ -187,12 +187,13 @@ func errorCode(body map[string]any) string {
 	return code
 }
 
-// orderBody builds a valid create request with one item.
+// orderBody builds a valid create request with one item and a two-line address.
 func orderBody(clientRef, barcode string) map[string]any {
 	return map[string]any{
 		"clientRef": clientRef,
 		"customer": map[string]any{
-			"name": "Ravi Kumar", "phone": "98765 43210", "address": "12, Model Town",
+			"name": "Ravi Kumar", "phone": "98765 43210",
+			"address1": "12, Model Town", "address2": "Near the bus stand",
 		},
 		"items": []map[string]any{
 			{"barcode": barcode, "quantity": 2, "rate": 50.5},

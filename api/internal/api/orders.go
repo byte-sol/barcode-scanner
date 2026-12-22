@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -105,13 +106,16 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := tx.QueryRow(r.Context(),
-			`INSERT INTO orders (company_key, order_number, client_ref, customer_name, customer_phone, customer_address)
-			 VALUES ($1, $2, $3, $4, $5, $6)
+			`INSERT INTO orders (company_key, order_number, client_ref, customer_name, customer_phone,
+			                     customer_address1, customer_address2, customer_address3)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			 RETURNING id, created_at`,
 			acct.CompanyKey, orderNumber, clientRef,
 			strings.TrimSpace(req.Customer.Name),
 			strings.TrimSpace(req.Customer.Phone),
-			strings.TrimSpace(req.Customer.Address)).Scan(&orderID, &createdAt); err != nil {
+			strings.TrimSpace(req.Customer.Address1),
+			strings.TrimSpace(req.Customer.Address2),
+			strings.TrimSpace(req.Customer.Address3)).Scan(&orderID, &createdAt); err != nil {
 			return err
 		}
 
@@ -208,8 +212,14 @@ func totalsFor(ctx context.Context, q querier, orderID string) (totalsJSON, erro
 
 var decimalPattern = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 
-// validateCustomer returns a message when a required customer field is blank.
-// Name, phone and address are all required: they are NOT NULL in the database.
+// addressLimit is the width of each address column in the database. A line is
+// counted in characters, the way VARCHAR(125) counts them, so a name or street
+// in a non-Latin script is measured the same on both sides.
+const addressLimit = 125
+
+// validateCustomer returns a message when a required customer field is blank or
+// an address line is too long. Name, phone and address line 1 are required:
+// they are NOT NULL in the database. Lines 2 and 3 may be left out.
 func validateCustomer(c customerJSON) string {
 	if strings.TrimSpace(c.Name) == "" {
 		return "customer name is required"
@@ -217,8 +227,13 @@ func validateCustomer(c customerJSON) string {
 	if strings.TrimSpace(c.Phone) == "" {
 		return "customer phone is required"
 	}
-	if strings.TrimSpace(c.Address) == "" {
-		return "customer address is required"
+	if strings.TrimSpace(c.Address1) == "" {
+		return "address line 1 is required"
+	}
+	for i, line := range []string{c.Address1, c.Address2, c.Address3} {
+		if utf8.RuneCountInString(strings.TrimSpace(line)) > addressLimit {
+			return "address line " + strconv.Itoa(i+1) + " is longer than 125 characters"
+		}
 	}
 	return ""
 }
@@ -441,7 +456,8 @@ func (s *Server) readOrder(ctx context.Context, acct account, id string) (orderD
 	var created, updated time.Time
 	var creatorID, creatorName *string
 	err := s.DB.Pool.QueryRow(ctx,
-		`SELECT o.id, o.order_number, o.client_ref, o.customer_name, o.customer_phone, o.customer_address,
+		`SELECT o.id, o.order_number, o.client_ref, o.customer_name, o.customer_phone,
+		        o.customer_address1, o.customer_address2, o.customer_address3,
 		        o.bill_status, o.bill_number, o.bill_amount::text, o.created_at, o.updated_at,
 		        u.id, u.full_name
 		   FROM orders o
@@ -449,7 +465,8 @@ func (s *Server) readOrder(ctx context.Context, acct account, id string) (orderD
 		   LEFT JOIN users u ON u.id = ou.user_id
 		  WHERE o.id = $1 AND o.company_key = $2`, id, acct.CompanyKey).
 		Scan(&detail.ID, &detail.OrderNumber, &detail.ClientRef,
-			&detail.Customer.Name, &detail.Customer.Phone, &detail.Customer.Address,
+			&detail.Customer.Name, &detail.Customer.Phone,
+			&detail.Customer.Address1, &detail.Customer.Address2, &detail.Customer.Address3,
 			&detail.Bill.Status, &detail.Bill.Number, &detail.Bill.Amount,
 			&created, &updated, &creatorID, &creatorName)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -539,10 +556,13 @@ func (s *Server) handleUpdateOrder(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if _, err := tx.Exec(r.Context(),
-			`UPDATE orders SET customer_name = $2, customer_phone = $3, customer_address = $4, updated_at = now()
+			`UPDATE orders SET customer_name = $2, customer_phone = $3,
+			        customer_address1 = $4, customer_address2 = $5, customer_address3 = $6,
+			        updated_at = now()
 			  WHERE id = $1`,
 			id, strings.TrimSpace(req.Customer.Name), strings.TrimSpace(req.Customer.Phone),
-			strings.TrimSpace(req.Customer.Address)); err != nil {
+			strings.TrimSpace(req.Customer.Address1), strings.TrimSpace(req.Customer.Address2),
+			strings.TrimSpace(req.Customer.Address3)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1`, id); err != nil {

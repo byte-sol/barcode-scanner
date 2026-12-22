@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api'
-import type { OrderDetail as Order } from '../api'
+import type { Customer, OrderDetail as Order } from '../api'
 import { timeLabel } from '../dates'
 import { money } from '../money'
 import {
@@ -13,6 +13,14 @@ import {
   SecondaryButton,
   TopBar,
 } from '../ui'
+
+// The address is stored as three lines; the empty ones are left out when it is
+// shown, so a one-line address still reads as one line.
+function addressLines(customer: Customer): string[] {
+  return [customer.address1, customer.address2, customer.address3]
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+}
 
 // One order, read like a receipt: who it is for, what is on it, what it comes
 // to, and the bill the shop's billing system wrote. The bill is never set from
@@ -99,7 +107,11 @@ export function OrderDetail({
               <a href={`tel:${order.customer.phone}`} className="num mt-1 inline-block text-[1.0625rem] text-accent">
                 {order.customer.phone}
               </a>
-              <p className="mt-2 max-w-[34ch] text-meta leading-relaxed text-muted">{order.customer.address}</p>
+              <div className="mt-2 max-w-[34ch] space-y-0.5 text-meta leading-relaxed text-muted">
+                {addressLines(order.customer).map((line, index) => (
+                  <p key={index}>{line}</p>
+                ))}
+              </div>
             </section>
 
             <section className="mt-5 border-y border-line bg-surface">

@@ -231,7 +231,14 @@ export function Home({
             <ul className="divide-y divide-line border-b border-line bg-surface">
               {orders.map((order) => (
                 <li key={order.id}>
-                  <OrderLine order={order} showCreator={isAdmin} onOpen={() => onOpenOrder(order.id)} />
+                  {/* Who took the order only matters when it was somebody else:
+                      in a one-person shop every row would repeat the same name
+                      and take room the customer's name needs. */}
+                  <OrderLine
+                    order={order}
+                    showCreator={isAdmin && order.createdBy?.id !== session.user.id}
+                    onOpen={() => onOpenOrder(order.id)}
+                  />
                 </li>
               ))}
             </ul>

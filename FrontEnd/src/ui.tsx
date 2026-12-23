@@ -1,6 +1,6 @@
 // The handful of pieces every screen shares. They are plain components with no
 // props beyond the obvious, so a screen reads like the thing it draws.
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
 
 // A phone screen: one column, 480px at its widest. A screen that has a real
 // desktop layout passes the extra classes it needs for the wider breakpoints.
@@ -130,7 +130,7 @@ export function TextInput({
   className = '',
   big = false,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { big?: boolean }) {
+}: InputHTMLAttributes<HTMLInputElement> & { big?: boolean; ref?: Ref<HTMLInputElement> }) {
   return (
     <input
       {...props}
@@ -304,6 +304,14 @@ export function PlusIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function MinusIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   )
 }

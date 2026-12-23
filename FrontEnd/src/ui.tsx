@@ -141,6 +141,70 @@ export function TextInput({
   )
 }
 
+export function QuantityField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  function step(by: number) {
+    const current = Number(value)
+    const next = (Number.isFinite(current) && value.trim() !== '' ? current : 1) + by
+    onChange(String(Math.max(1, next)))
+  }
+
+  return (
+    <div>
+      <span className="mb-1.5 block text-label font-medium text-muted">{label}</span>
+      <div className="flex items-center gap-1.5">
+        <StepButton label="One less" disabled={!(Number(value) > 1)} onClick={() => step(-1)}>
+          <MinusIcon />
+        </StepButton>
+        <div className="w-14 shrink-0">
+          <TextInput
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            inputMode="numeric"
+            aria-label={label}
+            big
+            className="px-0 text-center"
+          />
+        </div>
+        <StepButton label="One more" onClick={() => step(1)}>
+          <PlusIcon />
+        </StepButton>
+      </div>
+    </div>
+  )
+}
+
+function StepButton({
+  label,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="grid h-12 w-12 shrink-0 place-items-center rounded-md border border-line bg-surface text-ink active:bg-paper disabled:text-line"
+    >
+      {children}
+    </button>
+  )
+}
+
 export function TextArea({ className = '', ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <textarea

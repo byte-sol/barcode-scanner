@@ -3,11 +3,13 @@ import type { ReactNode } from 'react'
 import { api, errorMessage } from '../api'
 import type { Customer } from '../api'
 import { Camera } from '../components/Camera'
+import type { CameraDevice } from '../components/Camera'
 import { clearDraft, saveDraft } from '../draft'
 import type { DraftItem } from '../draft'
 import { money } from '../money'
 import { playScannerBeep } from '../scannerSound'
 import {
+  Chip,
   Field,
   FooterBar,
   GhostButton,
@@ -15,6 +17,7 @@ import {
   Page,
   PlusIcon,
   PrimaryButton,
+  SecondaryButton,
   Sheet,
   TextInput,
   TopBar,
@@ -23,36 +26,49 @@ import {
 // How long the last-added strip stays under the camera before it goes away.
 const STRIP_MS = 6000
 
-// Step two: the counter itself. The camera fills the barcode, the assistant
-// confirms the quantity and the rate, and the three figures at the bottom are
-// always on screen so nothing has to be scrolled to be checked.
+// The camera the assistant picked, kept for the tab so walking between the
+// customer, the scan screen and the list does not put it back on the default.
+const CAMERA_KEY = 'pos.camera.v1'
+
+// A line while it is being filled in a popup. Quantity and rate stay as the
+// text that was typed, the same way the draft keeps them; they become numbers
+// only when the line is committed.
+type LineDraft = { barcode: string; quantity: string; rate: string }
+
+// Step two: the counter itself. The camera reads a barcode and a popup asks for
+// the quantity and the rate before anything goes on the order, so a misread
+// never lands in the list. The figures at the bottom are always on screen.
 export function ScanStep({
   customer,
   clientRef,
   items: initialItems,
   orderId,
   onBack,
+  onEditCustomer,
   onSaved,
 }: {
   customer: Customer
   clientRef: string
   items: DraftItem[]
   orderId?: string
-  onBack: () => void
+  onBack: (items: DraftItem[]) => void
+  onEditCustomer: (items: DraftItem[]) => void
   onSaved: (orderNumber: number) => void
 }) {
   const [items, setItems] = useState<DraftItem[]>(initialItems)
   const [barcode, setBarcode] = useState('')
-  const [quantity, setQuantity] = useState('1')
-  const [rate, setRate] = useState('')
-  const [errors, setErrors] = useState<{ barcode?: string; quantity?: string; rate?: string }>({})
-  const [editing, setEditing] = useState<string | null>(null)
+  const [adding, setAdding] = useState<LineDraft | null>(null)
+  const [addingError, setAddingError] = useState('')
+  const [editing, setEditing] = useState<(LineDraft & { index: number }) | null>(null)
+  const [editingError, setEditingError] = useState('')
   const [duplicate, setDuplicate] = useState<{ barcode: string; quantity: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [lastAdded, setLastAdded] = useState<{ code: string; at: number } | null>(null)
+  const [cameras, setCameras] = useState<CameraDevice[]>([])
+  const [cameraId, setCameraId] = useState(() => sessionStorage.getItem(CAMERA_KEY) ?? '')
+  const [choosingCamera, setChoosingCamera] = useState(false)
   const lastScan = useRef({ code: '', at: 0 })
-  const rateRef = useRef<HTMLInputElement>(null)
 
   // A closed tab must not lose the customer and the items already scanned.
   useEffect(() => {
@@ -87,77 +103,93 @@ export function ScanStep({
   const canSave = items.length > 0 && !broken && !saving
   const lastAddedItem = lastAdded ? items.find((item) => item.barcode === lastAdded.code) : undefined
 
-  // While the barcode field is empty the Qty and Rate fields are editing the
-  // line that was just added, so the price lands on that line as it is typed.
-  // Typing a code in that field starts a new line instead.
-  function changeQuantity(value: string) {
-    setQuantity(value)
-    if (!barcode && lastAdded) updateItem(lastAdded.code, { quantity: value })
+  // What is wrong with a line, or an empty string when nothing is. A line may
+  // not repeat a barcode already on the order, which is also what the server
+  // enforces, so the popup says it before the save does.
+  function lineProblem(line: LineDraft, index?: number): string {
+    const code = line.barcode.trim()
+    if (!code) return 'Enter the barcode.'
+    const quantity = Number(line.quantity)
+    if (!line.quantity.trim() || !Number.isFinite(quantity) || quantity <= 0) {
+      return 'Quantity must be more than zero.'
+    }
+    if (line.rate.trim() !== '' && (!Number.isFinite(Number(line.rate)) || Number(line.rate) < 0)) {
+      return 'Rate must be a number.'
+    }
+    if (items.some((item, at) => item.barcode === code && at !== index)) {
+      return 'That barcode is already in this order.'
+    }
+    return ''
   }
 
-  function changeRate(value: string) {
-    setRate(value)
-    if (!barcode && lastAdded) updateItem(lastAdded.code, { rate: value })
-  }
-
-  // Every code that gets into the order goes through here: a scan, Enter in the
-  // barcode field, or the Add button.
-  function addLine(code: string, nextQuantity: number, nextRate: string) {
-    setItems((current) => [...current, { barcode: code, quantity: String(nextQuantity), rate: nextRate }])
+  // A code is on the order already or it is not. A repeat goes to the duplicate
+  // sheet, a new one opens the add popup; nothing is written either way.
+  function startLine(code: string) {
     setBarcode('')
-    setQuantity('1')
-    setRate('')
-    setErrors((current) => ({ ...current, barcode: undefined }))
-    setLastAdded({ code, at: Date.now() })
+    const existing = items.find((item) => item.barcode === code)
+    if (existing) {
+      setDuplicate({ barcode: code, quantity: existing.quantity })
+      return 'duplicate'
+    }
+    setAddingError('')
+    setAdding({ barcode: code, quantity: '1', rate: '' })
+    return 'new'
   }
 
   function handleScan(raw: string) {
     const code = raw.trim()
-    if (!code || duplicate) return
+    if (!code) return
     const now = Date.now()
     // The detector fires several times a second; the same code twice in a row
     // is one scan, not four.
     if (lastScan.current.code === code && now - lastScan.current.at < 2000) return
     lastScan.current = { code, at: now }
 
-    const existing = items.find((item) => item.barcode === code)
-    if (existing) {
-      setBarcode(code)
-      setErrors((current) => ({ ...current, barcode: undefined }))
-      setDuplicate({ barcode: code, quantity: existing.quantity })
-      void playScannerBeep('duplicate').catch(() => {})
-      return
-    }
+    // A popup is already asking about a line, so the camera waits until it is
+    // answered instead of stacking another one on top.
+    if (adding || editing || duplicate) return
 
-    // A code that is not in the order yet goes straight in at one, and the
-    // cursor lands in Rate so the only thing left to type is the price.
-    void playScannerBeep('success').catch(() => {})
-    addLine(code, 1, '')
-    rateRef.current?.focus()
+    const kind = startLine(code)
+    void playScannerBeep(kind === 'duplicate' ? 'duplicate' : 'success').catch(() => {})
   }
 
-  function addItem() {
-    const code = barcode.trim()
-    const nextQuantity = Number(quantity)
-    const nextErrors: typeof errors = {}
-
-    if (!code) nextErrors.barcode = 'Scan or type a barcode.'
-    if (!quantity.trim() || !Number.isFinite(nextQuantity) || nextQuantity <= 0) {
-      nextErrors.quantity = 'Quantity must be more than zero.'
-    }
-    if (rate.trim() !== '' && (!Number.isFinite(Number(rate)) || Number(rate) < 0)) {
-      nextErrors.rate = 'Rate must be a number.'
-    }
-    setErrors(nextErrors)
-    if (Object.keys(nextErrors).length > 0) return
-
-    const existing = items.find((item) => item.barcode === code)
-    if (existing) {
-      setDuplicate({ barcode: code, quantity: String(Number(existing.quantity) + nextQuantity) })
+  function addLine() {
+    if (!adding) return
+    const problem = lineProblem(adding)
+    if (problem) {
+      setAddingError(problem)
       return
     }
+    const line = {
+      barcode: adding.barcode.trim(),
+      quantity: adding.quantity,
+      rate: adding.rate.trim(),
+    }
+    setItems((current) => [...current, line])
+    setLastAdded({ code: line.barcode, at: Date.now() })
+    setAdding(null)
+  }
 
-    addLine(code, nextQuantity, rate.trim())
+  function saveLine() {
+    if (!editing) return
+    const problem = lineProblem(editing, editing.index)
+    if (problem) {
+      setEditingError(problem)
+      return
+    }
+    const line = {
+      barcode: editing.barcode.trim(),
+      quantity: editing.quantity,
+      rate: editing.rate.trim(),
+    }
+    setItems((current) => current.map((item, at) => (at === editing.index ? line : item)))
+    setEditing(null)
+  }
+
+  function deleteLine() {
+    if (!editing) return
+    setItems((current) => current.filter((_, at) => at !== editing.index))
+    setEditing(null)
   }
 
   function applyDuplicate() {
@@ -171,22 +203,17 @@ export function ScanStep({
     )
     setDuplicate(null)
     setBarcode('')
-    setQuantity('1')
-    setRate('')
-  }
-
-  function updateItem(code: string, patch: Partial<DraftItem>) {
-    setItems((current) => current.map((item) => (item.barcode === code ? { ...item, ...patch } : item)))
-  }
-
-  function removeItem(code: string) {
-    setItems((current) => current.filter((item) => item.barcode !== code))
-    setEditing(null)
   }
 
   function undoLastAdded(code: string) {
-    removeItem(code)
+    setItems((current) => current.filter((item) => item.barcode !== code))
     setLastAdded(null)
+  }
+
+  function chooseCamera(id: string) {
+    setCameraId(id)
+    sessionStorage.setItem(CAMERA_KEY, id)
+    setChoosingCamera(false)
   }
 
   async function save() {
@@ -217,11 +244,40 @@ export function ScanStep({
 
   return (
     <Page>
-      <TopBar title={orderId ? 'Edit order' : 'Scan items'} subtitle={customer.name} onBack={onBack} />
+      <TopBar
+        title={orderId ? 'Edit order' : 'Scan items'}
+        subtitle={customer.name}
+        onBack={() => onBack(items)}
+        action={
+          orderId ? (
+            <GhostButton className="mr-1" onClick={() => onEditCustomer(items)}>
+              Customer
+            </GhostButton>
+          ) : null
+        }
+      />
 
       <main className="flex-1 pb-52">
         <div className="relative">
-          <Camera onScan={handleScan} hideHint={lastAddedItem !== undefined} />
+          <Camera
+            onScan={handleScan}
+            onDevices={setCameras}
+            deviceId={cameraId || undefined}
+            hideHint={lastAddedItem !== undefined}
+          />
+
+          {/* One camera needs no picker; a phone with a wide and a normal lens
+              does, because a small barcode only reads on one of them. */}
+          {cameras.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => setChoosingCamera(true)}
+              aria-haspopup="dialog"
+              className="absolute top-2 right-2 max-w-[60%] truncate rounded bg-black/60 px-2 py-1.5 text-label font-medium text-white active:bg-black/80"
+            >
+              {cameras.find((camera) => camera.id === cameraId)?.label ?? 'Camera'}
+            </button>
+          ) : null}
 
           {/* Over the camera rather than under it in the flow, so the fields
               below never move while the assistant is working. */}
@@ -249,21 +305,14 @@ export function ScanStep({
         </div>
 
         <section className="border-b border-line bg-surface px-4 py-4">
-          <Field label="Barcode" error={errors.barcode}>
+          <Field label="Barcode">
             <TextInput
               value={barcode}
-              onChange={(event) => {
-                const next = event.target.value
-                setBarcode(next)
-                // A typed code is a new line, so the rate field stops writing to
-                // the line that was just added and starts clean.
-                if (next) setRate('')
-              }}
+              onChange={(event) => setBarcode(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  handleScan(barcode)
-                }
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                if (barcode.trim()) startLine(barcode.trim())
               }}
               type="text"
               enterKeyHint="go"
@@ -274,53 +323,24 @@ export function ScanStep({
               placeholder="Scan or type"
             />
           </Field>
-
-          <div className="mt-3 flex items-end gap-3">
-            <div className="shrink-0">
-              <QuantityField
-                label="Qty"
-                value={quantity}
-                error={errors.quantity}
-                onChange={changeQuantity}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <Field label="Rate" error={errors.rate}>
-                <TextInput
-                  ref={rateRef}
-                  value={rate}
-                  onChange={(event) => changeRate(event.target.value)}
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  big
-                />
-              </Field>
-            </div>
-            <button
-              type="button"
-              onClick={addItem}
-              className="h-12 shrink-0 rounded-md bg-accent px-4 text-[0.9375rem] font-semibold text-surface active:bg-ink"
-            >
-              Add
-            </button>
-          </div>
-          {errors.rate ? null : <p className="mt-1.5 text-label text-muted">Rate may be left blank, it counts as zero.</p>}
         </section>
 
         {items.length === 0 ? (
           <p className="px-4 py-6 text-meta text-muted">Scan the first item, or type its barcode above.</p>
         ) : (
           <ul className="divide-y divide-line border-b border-line bg-surface">
-            {items.map((item) => {
-              const open = editing === item.barcode
+            {items.map((item, index) => {
               const itemQuantity = Number(item.quantity) || 0
               const itemRate = Number(item.rate) || 0
               return (
-                <li key={item.barcode}>
+                <li key={index}>
                   <button
                     type="button"
-                    onClick={() => setEditing(open ? null : item.barcode)}
-                    className="grid w-full grid-cols-[1fr_auto] items-baseline gap-x-3 px-4 py-3 text-left"
+                    onClick={() => {
+                      setEditingError('')
+                      setEditing({ ...item, index })
+                    }}
+                    className="grid w-full grid-cols-[1fr_auto] items-baseline gap-x-3 px-4 py-3 text-left active:bg-paper"
                   >
                     <span className="min-w-0">
                       <span className="num block truncate text-[0.9375rem]">{item.barcode}</span>
@@ -330,42 +350,6 @@ export function ScanStep({
                     </span>
                     <span className="num text-[1.0625rem] font-medium">{money(itemQuantity * itemRate)}</span>
                   </button>
-
-                  {open ? (
-                    <div className="border-t border-line bg-paper px-4 py-3">
-                      <div className="flex items-end gap-3">
-                        <div className="shrink-0">
-                          <QuantityField
-                            label="Qty"
-                            value={item.quantity}
-                            onChange={(value) => updateItem(item.barcode, { quantity: value })}
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <Field label="Rate">
-                            <TextInput
-                              value={item.rate}
-                              onChange={(event) => updateItem(item.barcode, { rate: event.target.value })}
-                              inputMode="decimal"
-                              placeholder="0.00"
-                              big
-                            />
-                          </Field>
-                        </div>
-                      </div>
-                      {!(itemQuantity > 0) ? (
-                        <p className="mt-2 text-label text-danger">Quantity must be more than zero.</p>
-                      ) : null}
-                      <div className="mt-2 flex items-center justify-between">
-                        <GhostButton tone="danger" className="-ml-3" onClick={() => removeItem(item.barcode)}>
-                          Remove item
-                        </GhostButton>
-                        <GhostButton className="-mr-3" onClick={() => setEditing(null)}>
-                          Done
-                        </GhostButton>
-                      </div>
-                    </div>
-                  ) : null}
                 </li>
               )
             })}
@@ -395,6 +379,72 @@ export function ScanStep({
       </FooterBar>
 
       <Sheet
+        open={choosingCamera}
+        title="Camera"
+        onClose={() => setChoosingCamera(false)}
+      >
+        <ul className="divide-y divide-line">
+          {cameras.map((camera) => (
+            <li key={camera.id}>
+              <button
+                type="button"
+                onClick={() => chooseCamera(camera.id)}
+                className="flex w-full items-center justify-between gap-3 py-3.5 text-left active:bg-paper"
+              >
+                <span className="min-w-0 truncate text-[0.9375rem]">{camera.label}</span>
+                {camera.id === cameraId ? <Chip tone="good">In use</Chip> : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+
+      <Sheet
+        open={adding !== null}
+        title="Add item"
+        onClose={() => setAdding(null)}
+        footer={
+          <>
+            <PrimaryButton onClick={addLine}>Add</PrimaryButton>
+            <SecondaryButton onClick={() => setAdding(null)}>Cancel</SecondaryButton>
+          </>
+        }
+      >
+        {adding ? (
+          <>
+            <LineFields line={adding} onChange={setAdding} />
+            {addingError ? <p className="mt-3 text-label text-danger">{addingError}</p> : null}
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet
+        open={editing !== null}
+        title="Edit item"
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <PrimaryButton onClick={saveLine}>Save</PrimaryButton>
+            <div className="flex gap-3">
+              <SecondaryButton className="flex-1" tone="danger" onClick={deleteLine}>
+                Delete
+              </SecondaryButton>
+              <SecondaryButton className="flex-1" onClick={() => setEditing(null)}>
+                Cancel
+              </SecondaryButton>
+            </div>
+          </>
+        }
+      >
+        {editing ? (
+          <>
+            <LineFields line={editing} onChange={(line) => setEditing({ ...line, index: editing.index })} />
+            {editingError ? <p className="mt-3 text-label text-danger">{editingError}</p> : null}
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet
         open={duplicate !== null}
         title="Already in this order"
         onClose={() => setDuplicate(null)}
@@ -419,12 +469,49 @@ export function ScanStep({
               }
               inputMode="numeric"
               big
-              autoFocus
             />
           </Field>
         </div>
       </Sheet>
     </Page>
+  )
+}
+
+// The three things a line is: the code, how many, and the rate. The add popup
+// and the edit popup ask for exactly the same three, so they share this.
+function LineFields({ line, onChange }: { line: LineDraft; onChange: (line: LineDraft) => void }) {
+  return (
+    <>
+      <Field label="Barcode">
+        <TextInput
+          value={line.barcode}
+          onChange={(event) => onChange({ ...line, barcode: event.target.value })}
+          type="text"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+        />
+      </Field>
+      <div className="mt-4">
+        <QuantityField
+          label="Quantity"
+          value={line.quantity}
+          onChange={(quantity) => onChange({ ...line, quantity })}
+        />
+      </div>
+      <div className="mt-4">
+        <Field label="Rate" hint="May be left blank, it counts as zero.">
+          <TextInput
+            value={line.rate}
+            onChange={(event) => onChange({ ...line, rate: event.target.value })}
+            inputMode="decimal"
+            placeholder="0.00"
+            big
+          />
+        </Field>
+      </div>
+    </>
   )
 }
 
@@ -434,12 +521,10 @@ export function ScanStep({
 function QuantityField({
   label,
   value,
-  error,
   onChange,
 }: {
   label: string
   value: string
-  error?: string
   onChange: (value: string) => void
 }) {
   function step(by: number) {
@@ -455,7 +540,7 @@ function QuantityField({
         <StepButton label="One less" disabled={!(Number(value) > 1)} onClick={() => step(-1)}>
           <MinusIcon />
         </StepButton>
-        <div className="w-12 shrink-0">
+        <div className="w-14 shrink-0">
           <TextInput
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -469,7 +554,6 @@ function QuantityField({
           <PlusIcon />
         </StepButton>
       </div>
-      {error ? <span className="mt-1 block text-label text-danger">{error}</span> : null}
     </div>
   )
 }
@@ -491,7 +575,7 @@ function StepButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid h-12 w-11 shrink-0 place-items-center rounded-md border border-line bg-surface text-ink active:bg-paper disabled:text-line"
+      className="grid h-12 w-12 shrink-0 place-items-center rounded-md border border-line bg-surface text-ink active:bg-paper disabled:text-line"
     >
       {children}
     </button>

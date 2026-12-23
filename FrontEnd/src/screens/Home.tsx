@@ -291,7 +291,8 @@ function OrderLine({
         <span className="mt-0.5 block text-meta text-muted">
           <span className="num">{timeLabel(order.createdAt)}</span> ·{' '}
           <span className="num">{order.itemCount}</span> {order.itemCount === 1 ? 'item' : 'items'} ·{' '}
-          <span className="num">{order.totalQuantity}</span> qty
+          <span className="num">{order.totalQuantity}</span>{' '}
+          {order.totalQuantity === 1 ? 'unit' : 'units'}
           {showCreator && order.createdBy ? ` · ${order.createdBy.fullName}` : ''}
         </span>
       </span>

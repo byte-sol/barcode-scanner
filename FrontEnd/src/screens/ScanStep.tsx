@@ -388,7 +388,7 @@ export function ScanStep({
       <FooterBar>
         <div className="mb-3 grid grid-cols-3 items-end gap-2">
           <div>
-            <p className="text-label text-muted">Items</p>
+            <p className="text-label text-muted">{totals.count === 1 ? 'Item' : 'Items'}</p>
             <p className="num text-[1.1875rem] font-semibold">{totals.count}</p>
           </div>
           <div>

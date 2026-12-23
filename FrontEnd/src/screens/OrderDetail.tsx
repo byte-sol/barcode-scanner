@@ -150,8 +150,10 @@ export function OrderDetail({
 
               <div className="flex items-baseline justify-between gap-3 border-t border-line px-4 py-3.5">
                 <p className="text-label text-muted">
-                  <span className="num text-ink">{order.totals.itemCount}</span> items ·{' '}
-                  <span className="num text-ink">{order.totals.totalQuantity}</span> qty
+                  <span className="num text-ink">{order.totals.itemCount}</span>{' '}
+                  {order.totals.itemCount === 1 ? 'item' : 'items'} ·{' '}
+                  <span className="num text-ink">{order.totals.totalQuantity}</span>{' '}
+                  {order.totals.totalQuantity === 1 ? 'unit' : 'units'}
                 </p>
                 <p className="num text-figure font-bold">{money(order.totals.totalValue)}</p>
               </div>

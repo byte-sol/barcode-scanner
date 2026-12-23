@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api'
-import type { Row, TableInfo } from '../api'
+import type { ColumnInfo, Row, TableInfo } from '../api'
 import { TableGrid } from '../components/TableGrid'
 import {
   Confirm,
@@ -22,14 +22,26 @@ import {
 // every field one tap away. A laptop has the width for the real thing, so from
 // `lg` the same screen becomes a sidebar of table names beside a grid. Add,
 // edit and delete work on any table the API exposes, in both layouts.
+//
+// The filter bar works on both layouts too, and it filters on the server: the
+// browser only ever holds one page, so a filter that ran here would quietly
+// search fifty rows and call the rest hidden. Every control becomes a query
+// parameter, the API turns it into SQL, and the count that comes back says how
+// many rows the filter left out.
 export function Tables({ onSignOut }: { onSignOut: () => void }) {
   const [tables, setTables] = useState<TableInfo[]>([])
   const [table, setTable] = useState('')
-  const [loaded, setLoaded] = useState<{ key: string; rows: Row[]; total: number } | null>(null)
+  const [loaded, setLoaded] = useState<{ key: string; rows: Row[]; total: number; tableTotal: number } | null>(null)
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState<Record<string, string>>({})
+  const [applied, setApplied] = useState<Record<string, string>>({})
+  // null means "whatever the filters say": the panel is closed when none are
+  // set and open when some are, until the button is tapped and decides.
+  const [panelChoice, setPanelChoice] = useState<boolean | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [listError, setListError] = useState('')
   const [version, setVersion] = useState(0)
   const [expanded, setExpanded] = useState('')
@@ -39,11 +51,19 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
   const [busy, setBusy] = useState(false)
   const [sheetError, setSheetError] = useState('')
 
-  const key = `${table}|${query}|${version}`
+  const filterQuery = filterParams(applied)
+  const key = `${table}|${query}|${filterQuery}|${version}`
   const loading = loaded?.key !== key
   const error = listError || (failure?.key === key ? failure.message : '')
   const rows = loaded?.key === key ? loaded.rows : []
   const total = loaded?.key === key ? loaded.total : 0
+  const tableTotal = loaded?.key === key ? loaded.tableTotal : 0
+  const hidden = Math.max(tableTotal - total, 0)
+  const filterCount = Object.values(filters).filter((value) => value.trim() !== '').length
+  // The panel starts closed so the grid keeps the screen, opens itself once a
+  // filter is in place, and the button's badge still says how many are active
+  // after it is closed again.
+  const filterOpen = panelChoice ?? filterCount > 0
 
   useEffect(() => {
     api
@@ -61,14 +81,21 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
     return () => window.clearTimeout(timer)
   }, [search])
 
+  // The filter bar waits the same way, so a typed word is one request and not
+  // one per letter.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setApplied(filters), 300)
+    return () => window.clearTimeout(timer)
+  }, [filters])
+
   useEffect(() => {
     if (!table) return
     let live = true
     api
-      .tablePage(table, 1, query)
+      .tablePage(table, 1, query, filterQuery)
       .then((answer) => {
         if (!live) return
-        setLoaded({ key, rows: answer.rows, total: answer.total })
+        setLoaded({ key, rows: answer.rows, total: answer.total, tableTotal: answer.tableTotal })
         setPage(1)
         setExpanded('')
       })
@@ -78,15 +105,38 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
     return () => {
       live = false
     }
-  }, [key, table, query])
+  }, [key, table, query, filterQuery])
 
   const info = tables.find((item) => item.name === table)
+
+  // Opening another table starts from no search and no filter: a filter written
+  // for one table's columns means nothing on the next.
+  function chooseTable(name: string) {
+    setTable(name)
+    setSearch('')
+    setQuery('')
+    setFilters({})
+    setApplied({})
+    setExpanded('')
+    setMenuOpen(false)
+  }
+
+  function setFilter(name: string, value: string) {
+    setFilters((current) => ({ ...current, [name]: value }))
+  }
+
+  function clearFilters() {
+    setFilters({})
+    setApplied({})
+    setSearch('')
+    setQuery('')
+  }
 
   async function loadMore() {
     if (!info || !loaded) return
     try {
-      const answer = await api.tablePage(info.name, page + 1, query)
-      setLoaded({ key, rows: [...loaded.rows, ...answer.rows], total: answer.total })
+      const answer = await api.tablePage(info.name, page + 1, query, filterQuery)
+      setLoaded({ key, rows: [...loaded.rows, ...answer.rows], total: answer.total, tableTotal: answer.tableTotal })
       setPage(page + 1)
     } catch (problem) {
       setFailure({ key, message: errorMessage(problem) })
@@ -109,9 +159,17 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
     setBusy(true)
     setSheetError('')
     try {
-      await api.updateRow(info.name, keyOf(info, editing), changes)
+      // The API sends the saved row back, so it goes straight into the page
+      // that is already on screen instead of the whole page being asked for
+      // again.
+      const answer = await api.updateRow(info.name, keyOf(info, editing), changes)
+      const saved = answer.row
+      setLoaded((current) =>
+        current && current.key === key
+          ? { ...current, rows: current.rows.map((item) => (sameRow(info, item, saved) ? saved : item)) }
+          : current,
+      )
       setEditing(null)
-      setVersion((value) => value + 1)
     } catch (problem) {
       setSheetError(errorMessage(problem))
     } finally {
@@ -132,6 +190,8 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
     try {
       await api.insertRow(info.name, payload)
       setInserting(false)
+      // A new row changes the count and where the rows fall in the order, so
+      // this one is worth a fresh page.
       setVersion((value) => value + 1)
     } catch (problem) {
       setSheetError(errorMessage(problem))
@@ -172,11 +232,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                 key={item.name}
                 type="button"
                 aria-current={selected ? 'true' : undefined}
-                onClick={() => {
-                  setTable(item.name)
-                  setSearch('')
-                  setQuery('')
-                }}
+                onClick={() => chooseTable(item.name)}
                 className={`flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-meta ${
                   selected
                     ? 'border-accent bg-surface font-medium text-ink'
@@ -198,39 +254,34 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
 
       <div className="flex min-h-dvh w-full min-w-0 flex-col lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-hidden">
         <div className="lg:hidden">
-          <TopBar title="Tables" subtitle="Superadmin" action={<div className="pr-1"><GhostButton onClick={onSignOut}>Sign out</GhostButton></div>} />
+          <TopBar
+            title={info ? info.name : 'Tables'}
+            subtitle={loading ? 'Superadmin' : `Superadmin · ${total} ${total === 1 ? 'row' : 'rows'}`}
+            onMenu={() => setMenuOpen(true)}
+            action={
+              <div className="pr-1">
+                <GhostButton onClick={onSignOut}>Sign out</GhostButton>
+              </div>
+            }
+          />
 
-          <div className="border-b border-line">
-            <div className="flex flex-wrap gap-x-1 px-2">
-              {tables.map((item) => (
-                <button
-                  key={item.name}
-                  type="button"
-                  onClick={() => {
-                    setTable(item.name)
-                    setSearch('')
-                    setQuery('')
-                  }}
-                  className={`h-11 shrink-0 border-b-2 px-3 text-meta ${
-                    item.name === table ? 'border-accent font-medium text-ink' : 'border-transparent text-muted'
-                  }`}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-            <div className="px-4 pt-3 pb-3">
-              <TextInput
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search this table"
-                autoCapitalize="none"
-              />
-              <p className="mt-2 text-label text-muted">
-                <span className="num">{total}</span> {total === 1 ? 'row' : 'rows'}
-                {rows.length < total ? ` · showing ${rows.length}` : ''}
-              </p>
-            </div>
+          <div className="border-b border-line px-4 pt-3 pb-3">
+            <TextInput
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search this table"
+              autoCapitalize="none"
+            />
+            <p className="mt-2 text-label text-muted">
+              <span className="num">{total}</span> {total === 1 ? 'row' : 'rows'}
+              {hidden > 0 ? (
+                <>
+                  {' · '}
+                  <span className="num">{hidden}</span> hidden by the filter
+                </>
+              ) : null}
+              {rows.length < total ? ` · showing ${rows.length}` : ''}
+            </p>
           </div>
         </div>
 
@@ -245,6 +296,12 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
               ) : (
                 <>
                   <span className="num text-ink">{total}</span> {total === 1 ? 'row' : 'rows'}
+                  {hidden > 0 ? (
+                    <>
+                      {' · '}
+                      <span className="num text-ink">{hidden}</span> hidden by the filter
+                    </>
+                  ) : null}
                   {info ? ` · ${info.columns.length} columns` : ''}
                 </>
               )}
@@ -271,6 +328,16 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
           </button>
         </header>
 
+        <FilterBar
+          info={info}
+          open={filterOpen}
+          values={filters}
+          count={filterCount}
+          onToggle={() => setPanelChoice(!filterOpen)}
+          onChange={setFilter}
+          onClear={clearFilters}
+        />
+
         <main className="flex-1 pb-32 lg:flex lg:min-h-0 lg:flex-col lg:pb-0">
           <div className="lg:hidden">
             {error ? (
@@ -281,7 +348,9 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             {loading && !error ? (
               <Loading />
             ) : rows.length === 0 ? (
-              <p className="px-4 py-10 text-meta text-muted">Nothing in this table.</p>
+              <p className="px-4 py-10 text-meta text-muted">
+                {filterCount > 0 || query ? 'No rows match this search and filter.' : 'Nothing in this table.'}
+              </p>
             ) : (
               <>
                 <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
@@ -324,7 +393,9 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             ) : null}
             {loading && !error ? <Loading /> : null}
             {!error && !loading && rows.length === 0 ? (
-              <p className="px-4 py-10 text-meta text-muted">Nothing in this table.</p>
+              <p className="px-4 py-10 text-meta text-muted">
+                {filterCount > 0 || query ? 'No rows match this search and filter.' : 'Nothing in this table.'}
+              </p>
             ) : null}
             {!error && rows.length > 0 && info ? (
               <div className="min-h-0 flex-1 overflow-auto">
@@ -343,6 +414,12 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
               <p className="text-label text-muted">
                 <span className="num text-ink">{rows.length}</span> of{' '}
                 <span className="num text-ink">{total}</span> rows
+                {hidden > 0 ? (
+                  <>
+                    {' · '}
+                    <span className="num text-ink">{hidden}</span> hidden by the filter
+                  </>
+                ) : null}
               </p>
               {rows.length < total ? (
                 <button
@@ -371,6 +448,35 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
           </FooterBar>
         </div>
       </div>
+
+      {/* Phone: the tables live behind the menu button in the top bar, so the
+          grid gets the whole screen. */}
+      <Sheet open={menuOpen} title="Choose a table" onClose={() => setMenuOpen(false)}>
+        <ul className="divide-y divide-line border-y border-line">
+          {tables.map((item) => {
+            const selected = item.name === table
+            return (
+              <li key={item.name}>
+                <button
+                  type="button"
+                  onClick={() => chooseTable(item.name)}
+                  aria-current={selected ? 'true' : undefined}
+                  className="flex h-12 w-full items-center gap-3 text-left"
+                >
+                  <span className={`min-w-0 flex-1 truncate text-[0.9375rem] ${selected ? 'font-semibold text-ink' : 'text-ink'}`}>
+                    {item.name}
+                  </span>
+                  {selected ? (
+                    <span className="shrink-0 text-label font-medium text-accent">Open</span>
+                  ) : (
+                    <span className="num shrink-0 text-label text-muted">{item.columns.length} cols</span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </Sheet>
 
       {info && editing ? (
         <RowForm
@@ -416,10 +522,194 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
   )
 }
 
+// Each filled control is one query parameter: f.<column> for a text match or a
+// yes/no, f.<column>.min / .max for a number, f.<column>.from / .to for a date.
+// The API reads them in the same shape and puts them in the WHERE clause.
+function filterParams(filters: Record<string, string>): string {
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(filters)) {
+    if (value.trim() !== '') params.set(`f.${name}`, value.trim())
+  }
+  return params.toString()
+}
+
+// A password hash is never something to search for, so it gets no control.
+function filterColumns(info: TableInfo): ColumnInfo[] {
+  return info.columns.filter((column) => column.name !== 'password_hash')
+}
+
+function FilterBar({
+  info,
+  open,
+  values,
+  count,
+  onToggle,
+  onChange,
+  onClear,
+}: {
+  info: TableInfo | undefined
+  open: boolean
+  values: Record<string, string>
+  count: number
+  onToggle: () => void
+  onChange: (name: string, value: string) => void
+  onClear: () => void
+}) {
+  if (!info) return null
+  return (
+    <section className="shrink-0 border-b border-line">
+      <div className="flex items-center gap-1 px-3 py-1">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex h-11 items-center gap-2 rounded-md px-2 text-meta font-medium text-ink active:bg-line/40"
+        >
+          <FilterIcon />
+          Filters
+          {count > 0 ? (
+            <span className="num rounded bg-accent px-1.5 text-label font-semibold text-surface">{count}</span>
+          ) : null}
+        </button>
+        {count > 0 ? (
+          <button
+            type="button"
+            onClick={onClear}
+            className="ml-auto h-11 rounded-md px-3 text-meta font-medium text-accent active:bg-line/40"
+          >
+            Clear all
+          </button>
+        ) : null}
+      </div>
+      {open ? (
+        <div className="max-h-[52dvh] overflow-y-auto border-t border-line px-3 py-3 lg:max-h-60">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {filterColumns(info).map((column) => (
+              <FilterControl key={column.name} column={column} values={values} onChange={onChange} />
+            ))}
+          </div>
+          <p className="mt-3 text-label text-muted">
+            Every filled control narrows the rows, and the server applies them before it sends a page.
+          </p>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+// The control a column gets comes from its type: a yes/no select for a boolean,
+// a date range for a timestamp, a minimum and a maximum for a number, and a
+// contains match for an id or a piece of text.
+function FilterControl({
+  column,
+  values,
+  onChange,
+}: {
+  column: ColumnInfo
+  values: Record<string, string>
+  onChange: (name: string, value: string) => void
+}) {
+  const type = column.type.toLowerCase()
+
+  if (type === 'boolean') {
+    return (
+      <Field label={`${column.name} · yes or no`}>
+        <select
+          value={values[column.name] ?? ''}
+          onChange={(event) => onChange(column.name, event.target.value)}
+          className="h-12 w-full rounded-md border border-line bg-surface px-3 text-[0.9375rem] text-ink outline-none focus:border-accent"
+        >
+          <option value="">Any</option>
+          <option value="true">Yes</option>
+          <option value="false">No</option>
+        </select>
+      </Field>
+    )
+  }
+
+  if (isDateType(type)) {
+    return (
+      <Field label={`${column.name} · date range`}>
+        <div className="flex gap-2">
+          <input
+            type="date"
+            aria-label={`${column.name} from`}
+            value={values[`${column.name}.from`] ?? ''}
+            onChange={(event) => onChange(`${column.name}.from`, event.target.value)}
+            className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[0.9375rem] text-ink outline-none focus:border-accent"
+          />
+          <input
+            type="date"
+            aria-label={`${column.name} to`}
+            value={values[`${column.name}.to`] ?? ''}
+            onChange={(event) => onChange(`${column.name}.to`, event.target.value)}
+            className="h-12 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-[0.9375rem] text-ink outline-none focus:border-accent"
+          />
+        </div>
+      </Field>
+    )
+  }
+
+  if (isNumericType(type)) {
+    return (
+      <Field label={`${column.name} · number range`}>
+        <div className="flex gap-2">
+          <TextInput
+            inputMode="decimal"
+            aria-label={`${column.name} minimum`}
+            placeholder="min"
+            value={values[`${column.name}.min`] ?? ''}
+            onChange={(event) => onChange(`${column.name}.min`, event.target.value)}
+          />
+          <TextInput
+            inputMode="decimal"
+            aria-label={`${column.name} maximum`}
+            placeholder="max"
+            value={values[`${column.name}.max`] ?? ''}
+            onChange={(event) => onChange(`${column.name}.max`, event.target.value)}
+          />
+        </div>
+      </Field>
+    )
+  }
+
+  return (
+    <Field label={`${column.name} · contains`}>
+      <TextInput
+        value={values[column.name] ?? ''}
+        onChange={(event) => onChange(column.name, event.target.value)}
+        placeholder="any part of the value"
+        autoCapitalize="none"
+        autoCorrect="off"
+      />
+    </Field>
+  )
+}
+
+function isNumericType(type: string): boolean {
+  return ['smallint', 'integer', 'bigint', 'numeric', 'decimal', 'real', 'double precision'].includes(type)
+}
+
+function isDateType(type: string): boolean {
+  return type === 'date' || type.startsWith('timestamp')
+}
+
+function FilterIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function keyOf(info: TableInfo, row: Row): Record<string, string> {
   const key: Record<string, string> = {}
   for (const column of info.primaryKey) key[column] = row[column] ?? ''
   return key
+}
+
+function sameRow(info: TableInfo, a: Row, b: Row): boolean {
+  return info.primaryKey.every((column) => (a[column] ?? '') === (b[column] ?? ''))
 }
 
 function valuesOf(info: TableInfo, row: Row): Record<string, string> {

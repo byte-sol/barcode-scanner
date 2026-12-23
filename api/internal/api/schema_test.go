@@ -6,14 +6,15 @@ import (
 	"testing"
 )
 
-// The ten-character company key is the tenancy root, so the database itself
-// refuses anything that is not ten characters of A to Z and 0 to 9.
-func TestCompanyKeyMustBeTenUppercaseCharacters(t *testing.T) {
+// The company key is the tenancy root. It is one to ten characters of A to Z and
+// 0 to 9, and the database refuses anything else.
+func TestCompanyKeyIsOneToTenUppercaseCharacters(t *testing.T) {
 	reset(t)
 	ctx := context.Background()
 
 	bad := map[string]string{
-		"SHORT":      "four characters",
+		"":           "empty",
+		"   ":        "only spaces",
 		"shop000001": "lower case",
 		"SHOP00000!": "a symbol",
 	}
@@ -34,9 +35,12 @@ func TestCompanyKeyMustBeTenUppercaseCharacters(t *testing.T) {
 		t.Fatal("an eleven-character key was accepted")
 	}
 
-	if _, err := testDatabase.Pool.Exec(ctx,
-		`INSERT INTO companies (company_key, name) VALUES ('SHOP000001', 'Sharma Kirana')`); err != nil {
-		t.Fatalf("a valid key was refused: %v", err)
+	// One character and ten characters both fit the rule.
+	for _, key := range []string{"S", "SHOP000001"} {
+		if _, err := testDatabase.Pool.Exec(ctx,
+			`INSERT INTO companies (company_key, name) VALUES ($1, 'Sharma Kirana')`, key); err != nil {
+			t.Fatalf("the key %q was refused: %v", key, err)
+		}
 	}
 }
 

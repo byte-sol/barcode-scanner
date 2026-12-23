@@ -14,11 +14,13 @@ export function TopBar({
   title,
   subtitle,
   onBack,
+  onMenu,
   action,
 }: {
   title: string
   subtitle?: string
   onBack?: () => void
+  onMenu?: () => void
   action?: ReactNode
 }) {
   return (
@@ -31,6 +33,16 @@ export function TopBar({
           className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink active:bg-line/40"
         >
           <ChevronLeft />
+        </button>
+      ) : onMenu ? (
+        <button
+          type="button"
+          onClick={onMenu}
+          aria-label="Choose a table"
+          aria-haspopup="dialog"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink active:bg-line/40"
+        >
+          <MenuIcon />
         </button>
       ) : (
         <span className="w-2" />
@@ -268,6 +280,14 @@ export function ChevronRight() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M7 5l7 7-7 7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function MenuIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>
   )
 }

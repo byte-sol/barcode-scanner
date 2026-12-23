@@ -217,8 +217,13 @@ export function Home({
           </div>
         ) : (
           <>
-            {/* The columns have names, so a number is never read as a quantity. */}
-            <div className="grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-x-3 border-b border-line px-4 pt-3 pb-1.5 text-label text-muted">
+            {/* The columns have names, so a number is never read as a quantity.
+                The order number and the amount have a width of their own: 56px
+                holds a six-figure order number, 128px holds an amount up to
+                about a crore. The customer's name and the line under it take
+                what is left and shorten with an ellipsis, so no name and no
+                quantity can move the money or wrap the row. */}
+            <div className="grid grid-cols-[3.5rem_1fr_8rem] items-baseline gap-x-3 border-b border-line px-4 pt-3 pb-1.5 text-label text-muted">
               <span className="text-right">Order</span>
               <span>Customer</span>
               <span className="text-right">Amount</span>
@@ -282,24 +287,32 @@ function OrderLine({
     <button
       type="button"
       onClick={onOpen}
-      className="grid w-full grid-cols-[2.5rem_1fr_auto] items-start gap-x-3 px-4 py-3 text-left active:bg-line/30"
+      className="grid w-full grid-cols-[3.5rem_1fr_8rem] items-start gap-x-3 px-4 py-3 text-left active:bg-line/30"
     >
-      <span className="num pt-0.5 text-right text-label text-muted">{order.orderNumber}</span>
+      <span className="num overflow-hidden pt-0.5 text-right text-label text-ellipsis whitespace-nowrap text-muted">
+        {order.orderNumber}
+      </span>
 
       <span className="min-w-0">
         <span className="block truncate text-row font-medium">{order.customerName}</span>
-        <span className="mt-0.5 block text-meta text-muted">
+        {/* One line, always. A long name or a long creator name shortens with
+            an ellipsis here rather than growing the row or pushing the money. */}
+        <span className="mt-0.5 block truncate text-meta text-muted">
           <span className="num">{timeLabel(order.createdAt)}</span> ·{' '}
-          <span className="num">{order.itemCount}</span> {order.itemCount === 1 ? 'item' : 'items'} ·{' '}
-          <span className="num">{order.totalQuantity}</span>{' '}
-          {order.totalQuantity === 1 ? 'unit' : 'units'}
+          <span className="num">{order.itemCount}</span> {order.itemCount === 1 ? 'item' : 'items'}
           {showCreator && order.createdBy ? ` · ${order.createdBy.fullName}` : ''}
         </span>
       </span>
 
-      <span className="flex flex-col items-end text-right">
-        <span className="num text-[1.0625rem] font-semibold">{money(order.totalValue)}</span>
-        <span className={`mt-0.5 text-label ${pending ? 'text-accent' : 'text-ink'}`}>
+      <span className="flex min-w-0 flex-col items-end text-right">
+        <span className="num w-full overflow-hidden text-[1rem] font-semibold text-ellipsis whitespace-nowrap">
+          {money(order.totalValue)}
+        </span>
+        <span
+          className={`mt-0.5 w-full overflow-hidden text-label text-ellipsis whitespace-nowrap ${
+            pending ? 'text-accent' : 'text-ink'
+          }`}
+        >
           {pending ? 'Bill pending' : `Bill ${order.billNumber}`}
         </span>
       </span>

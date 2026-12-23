@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { api, errorMessage } from '../api'
 import type { Customer } from '../api'
 import { Camera } from '../components/Camera'
@@ -13,10 +12,9 @@ import {
   Field,
   FooterBar,
   GhostButton,
-  MinusIcon,
   Page,
-  PlusIcon,
   PrimaryButton,
+  QuantityField,
   SecondaryButton,
   Sheet,
   TextInput,
@@ -461,16 +459,13 @@ export function ScanStep({
           <span className="num">{duplicate?.barcode}</span> is already in this order. Change how many, or cancel.
         </p>
         <div className="mt-4">
-          <Field label="Quantity">
-            <TextInput
-              value={duplicate?.quantity ?? ''}
-              onChange={(event) =>
-                setDuplicate((current) => (current ? { ...current, quantity: event.target.value } : current))
-              }
-              inputMode="numeric"
-              big
-            />
-          </Field>
+          <QuantityField
+            label="Quantity"
+            value={duplicate?.quantity ?? ''}
+            onChange={(quantity) =>
+              setDuplicate((current) => (current ? { ...current, quantity } : current))
+            }
+          />
         </div>
       </Sheet>
     </Page>
@@ -512,72 +507,5 @@ function LineFields({ line, onChange }: { line: LineDraft; onChange: (line: Line
         </Field>
       </div>
     </>
-  )
-}
-
-// A quantity at the counter is one, two, three of the same packet, so it gets a
-// minus and a plus a thumb can hit. The field stays typable for the odd larger
-// number, and the count never goes below one.
-function QuantityField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-}) {
-  function step(by: number) {
-    const current = Number(value)
-    const next = (Number.isFinite(current) && value.trim() !== '' ? current : 1) + by
-    onChange(String(Math.max(1, next)))
-  }
-
-  return (
-    <div>
-      <span className="mb-1.5 block text-label font-medium text-muted">{label}</span>
-      <div className="flex items-center gap-1.5">
-        <StepButton label="One less" disabled={!(Number(value) > 1)} onClick={() => step(-1)}>
-          <MinusIcon />
-        </StepButton>
-        <div className="w-14 shrink-0">
-          <TextInput
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            inputMode="numeric"
-            aria-label={label}
-            big
-            className="px-0 text-center"
-          />
-        </div>
-        <StepButton label="One more" onClick={() => step(1)}>
-          <PlusIcon />
-        </StepButton>
-      </div>
-    </div>
-  )
-}
-
-function StepButton({
-  label,
-  disabled = false,
-  onClick,
-  children,
-}: {
-  label: string
-  disabled?: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="grid h-12 w-12 shrink-0 place-items-center rounded-md border border-line bg-surface text-ink active:bg-paper disabled:text-line"
-    >
-      {children}
-    </button>
   )
 }

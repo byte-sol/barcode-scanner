@@ -56,12 +56,14 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("GET /api/auth/me", s.authed(s.handleMe))
+	mux.HandleFunc("POST /api/auth/password", s.authed(s.handleChangePassword))
 
 	mux.HandleFunc("POST /api/orders", s.authed(s.handleCreateOrder))
 	mux.HandleFunc("GET /api/orders", s.authed(s.handleListOrders))
 	mux.HandleFunc("GET /api/orders/{id}", s.authed(s.handleGetOrder))
 	mux.HandleFunc("PUT /api/orders/{id}", s.authed(s.handleUpdateOrder))
 	mux.HandleFunc("DELETE /api/orders/{id}", s.authed(s.handleDeleteOrder))
+	mux.HandleFunc("PATCH /api/orders/{id}/customer", s.authed(s.handleUpdateCustomer))
 	mux.HandleFunc("PUT /api/orders/{id}/bill", s.authed(s.handleSetBill))
 
 	mux.HandleFunc("GET /api/admin/orders", s.authed(s.handleAdminOrders))

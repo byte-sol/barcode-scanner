@@ -27,14 +27,17 @@ type loginResponse struct {
 	User      userJSON `json:"user"`
 }
 
-// customerJSON is who the order is for. The address is three lines of at most
-// 125 characters each: line 1 is required, lines 2 and 3 are optional.
+// customerJSON is who the order is for. Only the name and the phone are
+// required. The address is optional: three lines of at most 125 characters
+// each, then the state and the PIN code on their own.
 type customerJSON struct {
 	Name     string `json:"name"`
 	Phone    string `json:"phone"`
 	Address1 string `json:"address1"`
 	Address2 string `json:"address2"`
 	Address3 string `json:"address3"`
+	State    string `json:"state"`
+	Pincode  string `json:"pincode"`
 }
 
 type itemInput struct {
@@ -52,6 +55,20 @@ type createOrderRequest struct {
 type updateOrderRequest struct {
 	Customer customerJSON `json:"customer"`
 	Items    []itemInput  `json:"items"`
+}
+
+// updateCustomerRequest changes only who the order is for. The items are left
+// exactly as they are, which is why it is also allowed on an order that already
+// has a bill.
+type updateCustomerRequest struct {
+	Customer customerJSON `json:"customer"`
+}
+
+// changePasswordRequest is someone changing their own password: the old one
+// proves it is them, the new one replaces it.
+type changePasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
 }
 
 type billRequest struct {

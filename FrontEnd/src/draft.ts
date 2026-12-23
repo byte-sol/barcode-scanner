@@ -1,4 +1,5 @@
 import type { Customer } from './api'
+import { DEFAULT_STATE } from './states'
 
 // An order in progress. Quantity and rate stay as the text that was typed, so
 // the fields behave while they are edited; they are turned into numbers once,
@@ -22,7 +23,15 @@ export function newClientRef(): string {
 }
 
 export function emptyCustomer(): Customer {
-  return { name: '', phone: '', address1: '', address2: '', address3: '' }
+  return {
+    name: '',
+    phone: '',
+    address1: '',
+    address2: '',
+    address3: '',
+    state: DEFAULT_STATE,
+    pincode: '',
+  }
 }
 
 export function loadDraft(): Draft | null {
@@ -42,6 +51,8 @@ export function loadDraft(): Draft | null {
         address1: saved.address1 ?? saved.address ?? '',
         address2: saved.address2 ?? '',
         address3: saved.address3 ?? '',
+        state: saved.state ?? DEFAULT_STATE,
+        pincode: saved.pincode ?? '',
       },
       items: Array.isArray(parsed.items) ? parsed.items : [],
     }

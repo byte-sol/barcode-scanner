@@ -124,6 +124,82 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
+// handleChangePassword is someone changing their own password. The current
+// password proves it is them, the new one replaces it, and the token version
+// moves on, which signs that account out of every other device. The answer
+// carries a fresh token so the device that made the change stays signed in.
+//
+// A wrong current password is a 400, not a 401: a 401 tells the app the session
+// is over and signs the person out of the screen they are typing on.
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	acct := accountFrom(r)
+	if acct.Kind != auth.KindUser {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "a platform account changes its password in the console")
+		return
+	}
+	var req changePasswordRequest
+	if err := decode(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
+		return
+	}
+	if req.CurrentPassword == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the current password is required")
+		return
+	}
+	if len(req.NewPassword) < 8 {
+		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the new password must be at least 8 characters")
+		return
+	}
+	if len(req.NewPassword) > 72 {
+		// bcrypt only reads the first 72 bytes; refusing is clearer than truncating.
+		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the new password must be at most 72 characters")
+		return
+	}
+	if req.NewPassword == req.CurrentPassword {
+		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the new password is the same as the current one")
+		return
+	}
+
+	var currentHash string
+	if err := s.DB.Pool.QueryRow(r.Context(),
+		`SELECT password_hash FROM users WHERE id = $1`, acct.ID).Scan(&currentHash); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not read the account")
+		return
+	}
+	if !auth.CheckPassword(currentHash, req.CurrentPassword) {
+		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the current password is wrong")
+		return
+	}
+	newHash, err := auth.HashPassword(req.NewPassword)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not hash the password")
+		return
+	}
+	var tokenVersion int
+	if err := s.DB.Pool.QueryRow(r.Context(),
+		`UPDATE users SET password_hash = $2, token_version = token_version + 1, updated_at = now()
+		  WHERE id = $1 RETURNING token_version`, acct.ID, newHash).Scan(&tokenVersion); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not save the password")
+		return
+	}
+
+	expiresAt := time.Now().Add(s.Cfg.TokenTTL)
+	token, err := auth.Sign(s.Cfg.JWTSecret, auth.Claims{
+		Subject:      acct.ID,
+		Kind:         auth.KindUser,
+		TokenVersion: tokenVersion,
+		ExpiresAt:    expiresAt.Unix(),
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not sign the token")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"token":     token,
+		"expiresAt": expiresAt.UTC().Format(time.RFC3339),
+	})
+}
+
 // clientIP is the address the rate limiter counts. The API has no published
 // port, so the only thing that can reach it is Caddy, which sets
 // X-Forwarded-For; without reading that, every login on the internet would share

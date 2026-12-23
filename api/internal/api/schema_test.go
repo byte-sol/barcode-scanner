@@ -113,21 +113,24 @@ func TestItemCannotJoinAnotherCompanysOrder(t *testing.T) {
 }
 
 // Each address column is VARCHAR(125), so the database refuses a longer line
-// even if a handler ever lets one through, and line 1 can never be blank.
+// even if a handler ever lets one through. An empty address is allowed: only
+// the name and the phone are required on an order.
 func TestAddressColumnsAreLimitedToOneHundredTwentyFiveCharacters(t *testing.T) {
 	reset(t)
 	createCompany(t, "SHOP000001", "Sharma Kirana")
 	ctx := context.Background()
 
-	insert := func(address1, address2 string) error {
+	// Each attempt takes its own order number, so a stored row does not collide
+	// with the next attempt.
+	insert := func(number int, address1, address2 string) error {
 		_, err := testDatabase.Pool.Exec(ctx,
 			`INSERT INTO orders (company_key, order_number, client_ref, customer_name, customer_phone,
 			                     customer_address1, customer_address2)
-			 VALUES ('SHOP000001', 1, gen_random_uuid(), 'Ravi', '1', $1, $2)`, address1, address2)
+			 VALUES ('SHOP000001', $3, gen_random_uuid(), 'Ravi', '1', $1, $2)`, address1, address2, number)
 		return err
 	}
 
-	err := insert(strings.Repeat("a", 126), "")
+	err := insert(1, strings.Repeat("a", 126), "")
 	if err == nil {
 		t.Fatal("a 126-character first address line was stored")
 	}
@@ -135,20 +138,17 @@ func TestAddressColumnsAreLimitedToOneHundredTwentyFiveCharacters(t *testing.T) 
 		t.Fatalf("refused by something else: %v", err)
 	}
 
-	if err := insert("12, Model Town", strings.Repeat("b", 126)); err == nil {
+	if err := insert(2, "12, Model Town", strings.Repeat("b", 126)); err == nil {
 		t.Fatal("a 126-character second address line was stored")
 	}
 
-	err = insert("   ", "")
-	if err == nil {
-		t.Fatal("a blank first address line was stored")
-	}
-	if !strings.Contains(err.Error(), "orders_address1_check") {
-		t.Fatalf("refused by something else: %v", err)
+	// An order with no address at all is fine now: the blank first line is stored.
+	if err := insert(3, "   ", ""); err != nil {
+		t.Fatalf("a blank first address line was refused: %v", err)
 	}
 
 	// A full line and an empty optional line are both fine.
-	if err := insert(strings.Repeat("a", 125), ""); err != nil {
+	if err := insert(4, strings.Repeat("a", 125), ""); err != nil {
 		t.Fatalf("a valid order was refused: %v", err)
 	}
 }

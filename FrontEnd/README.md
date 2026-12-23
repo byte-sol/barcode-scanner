@@ -30,10 +30,11 @@ pnpm lint
 | Screen | What it does |
 | --- | --- |
 | Sign in | Username and password. No email, no company key: the username decides the shop. |
-| Orders | The orders of one day, newest first, with a date stepper. Each row shows the number, customer, item count, total and bill state. An admin sees the whole shop, a page at a time; a user sees only their own. |
-| New order, step 1 | Customer name, phone and the address in three lines. Name, phone and line 1 are required; lines 2 and 3 are optional and each line takes 125 characters. |
-| New order, step 2 | The scanning screen: camera, barcode/quantity/rate, the running list, and the three live totals in a sticky bar with the save button. |
-| Order | One order, read only, with the bill block. While the bill is pending the order can be edited or deleted; once a bill exists the order is closed. |
+| Orders | The orders of one day, newest first, with a date stepper and a heading over each column. Each row shows the number, customer, the time it was taken, the item count, the total and the bill state. An admin sees the whole shop, a page at a time; a user sees only their own. |
+| New order, step 1 | Customer name and phone, then the address: three lines of at most 125 characters each, a state from a dropdown (Delhi unless another is picked) and a PIN code. Only the name and the phone are required, and each carries a red star; the address is optional. The button says what is missing while it is disabled. |
+| New order, step 2 | The scanning screen: camera, the barcode field, the running list, and the three live totals in a sticky bar with the save button. A scan opens a popup for the quantity and the rate; tapping a line's quantity or rate opens that line on the value tapped. |
+| Order | One order, with the bill block. While the bill is pending the order can be edited or deleted; once a bill exists the items are closed, but the customer details stay editable. |
+| Password | Change your own password. The current one is asked for, the new one twice, and every other device is signed out. |
 | Team | Admins only: the shop's logins. Create, deactivate, reset password. |
 | Tables | Superadmin only: every table the API exposes, as a hairline list, with add, edit and delete. |
 

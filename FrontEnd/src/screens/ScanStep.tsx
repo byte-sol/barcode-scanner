@@ -33,6 +33,11 @@ const CAMERA_KEY = 'pos.camera.v1'
 // only when the line is committed.
 type LineDraft = { barcode: string; quantity: string; rate: string }
 
+// Which of a line's three values the edit popup should open with. Tapping the
+// quantity in the list selects the quantity, tapping the rate selects the rate,
+// so a change is one tap and typing instead of three taps and a hunt.
+type LineField = 'barcode' | 'quantity' | 'rate'
+
 // Step two: the counter itself. The camera reads a barcode and a popup asks for
 // the quantity and the rate before anything goes on the order, so a misread
 // never lands in the list. The figures at the bottom are always on screen.
@@ -57,7 +62,7 @@ export function ScanStep({
   const [barcode, setBarcode] = useState('')
   const [adding, setAdding] = useState<LineDraft | null>(null)
   const [addingError, setAddingError] = useState('')
-  const [editing, setEditing] = useState<(LineDraft & { index: number }) | null>(null)
+  const [editing, setEditing] = useState<(LineDraft & { index: number; focus?: LineField }) | null>(null)
   const [editingError, setEditingError] = useState('')
   const [duplicate, setDuplicate] = useState<{ barcode: string; quantity: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -100,6 +105,12 @@ export function ScanStep({
   )
   const canSave = items.length > 0 && !broken && !saving
   const lastAddedItem = lastAdded ? items.find((item) => item.barcode === lastAdded.code) : undefined
+
+  // Opening a line in the edit popup, on the value that was tapped.
+  function openLine(item: DraftItem, index: number, focus?: LineField) {
+    setEditingError('')
+    setEditing({ barcode: item.barcode, quantity: item.quantity, rate: item.rate, index, focus })
+  }
 
   // What is wrong with a line, or an empty string when nothing is. A line may
   // not repeat a barcode already on the order, which is also what the server
@@ -331,22 +342,41 @@ export function ScanStep({
               const itemQuantity = Number(item.quantity) || 0
               const itemRate = Number(item.rate) || 0
               return (
-                <li key={index}>
+                <li key={index} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 px-4 py-2">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => openLine(item, index)}
+                      className="block w-full truncate text-left"
+                    >
+                      <span className="num block truncate py-1 text-[0.9375rem]">{item.barcode}</span>
+                    </button>
+                    <span className="mt-0.5 flex items-baseline gap-1 text-label text-muted">
+                      <button
+                        type="button"
+                        onClick={() => openLine(item, index, 'quantity')}
+                        aria-label={`Quantity ${item.quantity}, change it`}
+                        className="num -my-1 -ml-1 rounded px-1 py-1 active:bg-line/40"
+                      >
+                        {item.quantity}
+                      </button>
+                      <span aria-hidden="true">×</span>
+                      <button
+                        type="button"
+                        onClick={() => openLine(item, index, 'rate')}
+                        aria-label={`Rate ${money(itemRate)}, change it`}
+                        className="num -my-1 rounded px-1 py-1 active:bg-line/40"
+                      >
+                        {money(itemRate)}
+                      </button>
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingError('')
-                      setEditing({ ...item, index })
-                    }}
-                    className="grid w-full grid-cols-[1fr_auto] items-baseline gap-x-3 px-4 py-3 text-left active:bg-paper"
+                    onClick={() => openLine(item, index)}
+                    className="num py-1 text-[1.0625rem] font-medium active:opacity-60"
                   >
-                    <span className="min-w-0">
-                      <span className="num block truncate text-[0.9375rem]">{item.barcode}</span>
-                      <span className="mt-0.5 block text-label text-muted">
-                        <span className="num">{item.quantity}</span> × <span className="num">{money(itemRate)}</span>
-                      </span>
-                    </span>
-                    <span className="num text-[1.0625rem] font-medium">{money(itemQuantity * itemRate)}</span>
+                    {money(itemQuantity * itemRate)}
                   </button>
                 </li>
               )
@@ -436,7 +466,11 @@ export function ScanStep({
       >
         {editing ? (
           <>
-            <LineFields line={editing} onChange={(line) => setEditing({ ...line, index: editing.index })} />
+            <LineFields
+              line={editing}
+              focus={editing.focus}
+              onChange={(line) => setEditing({ ...line, index: editing.index, focus: editing.focus })}
+            />
             {editingError ? <p className="mt-3 text-label text-danger">{editingError}</p> : null}
           </>
         ) : null}
@@ -474,11 +508,37 @@ export function ScanStep({
 
 // The three things a line is: the code, how many, and the rate. The add popup
 // and the edit popup ask for exactly the same three, so they share this.
-function LineFields({ line, onChange }: { line: LineDraft; onChange: (line: LineDraft) => void }) {
+//
+// focus is the value the popup was opened on: that field takes the cursor and
+// its text is selected, so typing replaces it. Only a tap opens it this way, so
+// nothing here ever pulls the keyboard up on its own.
+function LineFields({
+  line,
+  focus,
+  onChange,
+}: {
+  line: LineDraft
+  focus?: LineField
+  onChange: (line: LineDraft) => void
+}) {
+  const barcodeRef = useRef<HTMLInputElement>(null)
+  const quantityRef = useRef<HTMLInputElement>(null)
+  const rateRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!focus) return
+    const field =
+      focus === 'barcode' ? barcodeRef.current : focus === 'quantity' ? quantityRef.current : rateRef.current
+    if (!field) return
+    field.focus()
+    field.select()
+  }, [focus])
+
   return (
     <>
       <Field label="Barcode">
         <TextInput
+          ref={barcodeRef}
           value={line.barcode}
           onChange={(event) => onChange({ ...line, barcode: event.target.value })}
           type="text"
@@ -492,12 +552,14 @@ function LineFields({ line, onChange }: { line: LineDraft; onChange: (line: Line
         <QuantityField
           label="Quantity"
           value={line.quantity}
+          inputRef={quantityRef}
           onChange={(quantity) => onChange({ ...line, quantity })}
         />
       </div>
       <div className="mt-4">
         <Field label="Rate" hint="May be left blank, it counts as zero.">
           <TextInput
+            ref={rateRef}
             value={line.rate}
             onChange={(event) => onChange({ ...line, rate: event.target.value })}
             inputMode="decimal"

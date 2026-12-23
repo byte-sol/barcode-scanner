@@ -1,6 +1,13 @@
 // The handful of pieces every screen shares. They are plain components with no
 // props beyond the obvious, so a screen reads like the thing it draws.
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  Ref,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from 'react'
 
 // A phone screen: one column, 480px at its widest. A screen that has a real
 // desktop layout passes the extra classes it needs for the wider breakpoints.
@@ -102,20 +109,34 @@ export function FooterBar({ children }: { children: ReactNode }) {
   )
 }
 
+// A field's label, and a red star when the field cannot be left empty. The star
+// is drawn, not spoken, so the label carries "(required)" for a screen reader.
 export function Field({
   label,
   hint,
   error,
+  required = false,
   children,
 }: {
   label: string
   hint?: string
   error?: string
+  required?: boolean
   children: ReactNode
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-label font-medium text-muted">{label}</span>
+      <span className="mb-1.5 block text-label font-medium text-muted">
+        {label}
+        {required ? (
+          <>
+            <span aria-hidden="true" className="ml-0.5 text-danger">
+              *
+            </span>
+            <span className="sr-only"> (required)</span>
+          </>
+        ) : null}
+      </span>
       {children}
       {error ? (
         <span className="mt-1 block text-label text-danger">{error}</span>
@@ -141,14 +162,35 @@ export function TextInput({
   )
 }
 
+// A native select, because the phone's own picker is the one a shop assistant
+// already knows how to use. The chevron is drawn over it; appearance-none takes
+// the browser's own arrow away.
+export function Select({ className = '', children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className="relative block">
+      <select
+        {...props}
+        className={`h-12 w-full appearance-none rounded-md border border-line bg-surface pr-9 pl-3 text-[0.9375rem] text-ink outline-none focus:border-accent ${className}`}
+      >
+        {children}
+      </select>
+      <span className="pointer-events-none absolute inset-y-0 right-2.5 grid place-items-center text-muted">
+        <ChevronDown />
+      </span>
+    </span>
+  )
+}
+
 export function QuantityField({
   label,
   value,
   onChange,
+  inputRef,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
+  inputRef?: Ref<HTMLInputElement>
 }) {
   function step(by: number) {
     const current = Number(value)
@@ -165,6 +207,7 @@ export function QuantityField({
         </StepButton>
         <div className="w-14 shrink-0">
           <TextInput
+            ref={inputRef}
             value={value}
             onChange={(event) => onChange(event.target.value)}
             inputMode="numeric"
@@ -344,6 +387,14 @@ export function ChevronRight() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M7 5l7 7-7 7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function ChevronDown() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M5 9l7 7 7-7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

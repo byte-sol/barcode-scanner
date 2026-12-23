@@ -67,6 +67,7 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_CUSTOMER", msg)
 		return
 	}
+	customer := req.Customer.cleaned()
 	lines, status, code, msg := validateItems(req.Items)
 	if status != 0 {
 		writeError(w, status, code, msg)
@@ -107,15 +108,14 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 
 		if err := tx.QueryRow(r.Context(),
 			`INSERT INTO orders (company_key, order_number, client_ref, customer_name, customer_phone,
-			                     customer_address1, customer_address2, customer_address3)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			                     customer_address1, customer_address2, customer_address3,
+			                     customer_state, customer_pincode)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			 RETURNING id, created_at`,
 			acct.CompanyKey, orderNumber, clientRef,
-			strings.TrimSpace(req.Customer.Name),
-			strings.TrimSpace(req.Customer.Phone),
-			strings.TrimSpace(req.Customer.Address1),
-			strings.TrimSpace(req.Customer.Address2),
-			strings.TrimSpace(req.Customer.Address3)).Scan(&orderID, &createdAt); err != nil {
+			customer.Name, customer.Phone,
+			customer.Address1, customer.Address2, customer.Address3,
+			customer.State, customer.Pincode).Scan(&orderID, &createdAt); err != nil {
 			return err
 		}
 
@@ -217,9 +217,31 @@ var decimalPattern = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 // in a non-Latin script is measured the same on both sides.
 const addressLimit = 125
 
+// stateLimit is the width of the state column, and pinLimit the width of the PIN
+// code column. A PIN code is six digits in India; the column takes ten so a
+// longer code from elsewhere is stored rather than refused.
+const (
+	stateLimit = 64
+	pinLimit   = 10
+)
+
+// cleaned is the customer as it is stored: every field trimmed. An empty
+// optional field stays the empty string, never NULL.
+func (c customerJSON) cleaned() customerJSON {
+	return customerJSON{
+		Name:     strings.TrimSpace(c.Name),
+		Phone:    strings.TrimSpace(c.Phone),
+		Address1: strings.TrimSpace(c.Address1),
+		Address2: strings.TrimSpace(c.Address2),
+		Address3: strings.TrimSpace(c.Address3),
+		State:    strings.TrimSpace(c.State),
+		Pincode:  strings.TrimSpace(c.Pincode),
+	}
+}
+
 // validateCustomer returns a message when a required customer field is blank or
-// an address line is too long. Name, phone and address line 1 are required:
-// they are NOT NULL in the database. Lines 2 and 3 may be left out.
+// a field is too long. Only the name and the phone are required: the address,
+// the state and the PIN code may all be left out.
 func validateCustomer(c customerJSON) string {
 	if strings.TrimSpace(c.Name) == "" {
 		return "customer name is required"
@@ -227,12 +249,21 @@ func validateCustomer(c customerJSON) string {
 	if strings.TrimSpace(c.Phone) == "" {
 		return "customer phone is required"
 	}
-	if strings.TrimSpace(c.Address1) == "" {
-		return "address line 1 is required"
-	}
 	for i, line := range []string{c.Address1, c.Address2, c.Address3} {
 		if utf8.RuneCountInString(strings.TrimSpace(line)) > addressLimit {
 			return "address line " + strconv.Itoa(i+1) + " is longer than 125 characters"
+		}
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(c.State)) > stateLimit {
+		return "state is longer than 64 characters"
+	}
+	pincode := strings.TrimSpace(c.Pincode)
+	if len(pincode) > pinLimit {
+		return "PIN code is longer than 10 characters"
+	}
+	for _, digit := range pincode {
+		if digit < '0' || digit > '9' {
+			return "PIN code must be digits only"
 		}
 	}
 	return ""
@@ -458,6 +489,7 @@ func (s *Server) readOrder(ctx context.Context, acct account, id string) (orderD
 	err := s.DB.Pool.QueryRow(ctx,
 		`SELECT o.id, o.order_number, o.client_ref, o.customer_name, o.customer_phone,
 		        o.customer_address1, o.customer_address2, o.customer_address3,
+		        o.customer_state, o.customer_pincode,
 		        o.bill_status, o.bill_number, o.bill_amount::text, o.created_at, o.updated_at,
 		        u.id, u.full_name
 		   FROM orders o
@@ -467,6 +499,7 @@ func (s *Server) readOrder(ctx context.Context, acct account, id string) (orderD
 		Scan(&detail.ID, &detail.OrderNumber, &detail.ClientRef,
 			&detail.Customer.Name, &detail.Customer.Phone,
 			&detail.Customer.Address1, &detail.Customer.Address2, &detail.Customer.Address3,
+			&detail.Customer.State, &detail.Customer.Pincode,
 			&detail.Bill.Status, &detail.Bill.Number, &detail.Bill.Amount,
 			&created, &updated, &creatorID, &creatorName)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -536,6 +569,7 @@ func (s *Server) handleUpdateOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, code, msg)
 		return
 	}
+	customer := req.Customer.cleaned()
 	id := r.PathValue("id")
 
 	status, code, msg = s.lockOrder(r.Context(), acct, id, true)
@@ -558,11 +592,12 @@ func (s *Server) handleUpdateOrder(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(r.Context(),
 			`UPDATE orders SET customer_name = $2, customer_phone = $3,
 			        customer_address1 = $4, customer_address2 = $5, customer_address3 = $6,
+			        customer_state = $7, customer_pincode = $8,
 			        updated_at = now()
 			  WHERE id = $1`,
-			id, strings.TrimSpace(req.Customer.Name), strings.TrimSpace(req.Customer.Phone),
-			strings.TrimSpace(req.Customer.Address1), strings.TrimSpace(req.Customer.Address2),
-			strings.TrimSpace(req.Customer.Address3)); err != nil {
+			id, customer.Name, customer.Phone,
+			customer.Address1, customer.Address2, customer.Address3,
+			customer.State, customer.Pincode); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1`, id); err != nil {
@@ -585,6 +620,55 @@ func (s *Server) handleUpdateOrder(w http.ResponseWriter, r *http.Request) {
 	detail, st, c, m := s.readOrder(r.Context(), acct, id)
 	if st != 0 {
 		writeError(w, st, c, m)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+// handleUpdateCustomer changes who the order is for and nothing else. The items
+// and the bill are left exactly as they are, so unlike a full edit this is
+// allowed on an order that already has a bill: a misspelt name or a wrong phone
+// number can still be fixed after the bill was written.
+func (s *Server) handleUpdateCustomer(w http.ResponseWriter, r *http.Request) {
+	acct, ok := s.requireCompany(w, r)
+	if !ok {
+		return
+	}
+	var req updateCustomerRequest
+	if err := decode(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
+		return
+	}
+	if msg := validateCustomer(req.Customer); msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_CUSTOMER", msg)
+		return
+	}
+	id := r.PathValue("id")
+	if status, code, msg := s.lockOrder(r.Context(), acct, id, false); status != 0 {
+		writeError(w, status, code, msg)
+		return
+	}
+
+	customer := req.Customer.cleaned()
+	tag, err := s.DB.Pool.Exec(r.Context(),
+		`UPDATE orders SET customer_name = $3, customer_phone = $4,
+		        customer_address1 = $5, customer_address2 = $6, customer_address3 = $7,
+		        customer_state = $8, customer_pincode = $9, updated_at = now()
+		  WHERE id = $1 AND company_key = $2`,
+		id, acct.CompanyKey, customer.Name, customer.Phone,
+		customer.Address1, customer.Address2, customer.Address3,
+		customer.State, customer.Pincode)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not save the customer")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "order not found")
+		return
+	}
+	detail, status, code, msg := s.readOrder(r.Context(), acct, id)
+	if status != 0 {
+		writeError(w, status, code, msg)
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)

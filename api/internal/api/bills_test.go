@@ -135,3 +135,55 @@ func TestBillOnAnotherCompanysOrderIsNotFound(t *testing.T) {
 		t.Fatalf("company B set a bill on company A's order: %d %v", status, body)
 	}
 }
+
+// A bill freezes the items, but who the order is for is not part of the bill, so
+// the customer details can still be corrected once it has been written.
+func TestCustomerDetailsStayEditableAfterTheBill(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+
+	_, created := call(t, http.MethodPost, "/api/orders", token, orderBody(uuid("bill05"), "890"))
+	id := created["id"].(string)
+	if status, body := call(t, http.MethodPut, "/api/orders/"+id+"/bill", token,
+		map[string]any{"billNumber": "18", "billAmount": 101}); status != http.StatusOK {
+		t.Fatalf("set bill: %d %v", status, body)
+	}
+
+	status, body := call(t, http.MethodPatch, "/api/orders/"+id+"/customer", token, map[string]any{
+		"customer": map[string]any{
+			"name": "Sunita Devi", "phone": "98765 43210",
+			"address1": "12, Model Town", "state": "Delhi", "pincode": "110009",
+		},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("customer after the bill: %d %v", status, body)
+	}
+	customer, _ := body["customer"].(map[string]any)
+	if customer["name"] != "Sunita Devi" || customer["state"] != "Delhi" || customer["pincode"] != "110009" {
+		t.Fatalf("the customer was not saved: %v", customer)
+	}
+
+	// The bill and the items are exactly as they were.
+	bill, _ := body["bill"].(map[string]any)
+	if bill["status"] != "generated" || bill["number"] != "18" {
+		t.Fatalf("the bill changed: %v", bill)
+	}
+	items, _ := body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("the items changed: %v", items)
+	}
+	item, _ := items[0].(map[string]any)
+	if item["barcode"] != "890" || item["quantity"] != float64(2) {
+		t.Fatalf("the item changed: %v", item)
+	}
+
+	// A name is still required, so an empty one is refused.
+	status, body = call(t, http.MethodPatch, "/api/orders/"+id+"/customer", token, map[string]any{
+		"customer": map[string]any{"name": "  ", "phone": "1"},
+	})
+	if status != http.StatusBadRequest || errorCode(body) != "INVALID_CUSTOMER" {
+		t.Fatalf("a blank name: %d %v", status, body)
+	}
+}

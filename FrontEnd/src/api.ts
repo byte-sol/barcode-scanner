@@ -14,14 +14,16 @@ export interface User {
   lastLoginAt?: string
 }
 
-// The address is three lines of at most 125 characters each: line 1 is
-// required, lines 2 and 3 are optional.
+// Only the name and the phone are required. The address is optional: three
+// lines of at most 125 characters each, then the state and the PIN code.
 export interface Customer {
   name: string
   phone: string
   address1: string
   address2: string
   address3: string
+  state: string
+  pincode: string
 }
 
 export interface Totals {
@@ -209,6 +211,14 @@ export const api = {
 
   me: () => request<{ user: User }>('GET', '/api/auth/me'),
 
+  // The answer carries a fresh token: changing the password moves the token
+  // version on, which signs every other device out.
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ token: string; expiresAt: string }>('POST', '/api/auth/password', {
+      currentPassword,
+      newPassword,
+    }),
+
   dayOrders: (date: string) => request<DayOrders>('GET', `/api/orders?date=${date}`),
 
   adminOrders: (date: string, page: number, pageSize: number) =>
@@ -220,6 +230,11 @@ export const api = {
     request<{ id: string; orderNumber: number; totals: Totals }>('POST', '/api/orders', { clientRef, ...body }),
 
   updateOrder: (id: string, body: OrderBody) => request<OrderDetail>('PUT', `/api/orders/${id}`, body),
+
+  // The customer alone, which is the one part of an order that stays editable
+  // after its bill was written.
+  updateCustomer: (id: string, customer: Customer) =>
+    request<OrderDetail>('PATCH', `/api/orders/${id}/customer`, { customer }),
 
   deleteOrder: (id: string) => request<void>('DELETE', `/api/orders/${id}`),
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api'
 import type { OrderRow } from '../api'
-import { dateLabel, shiftDays, todayISO } from '../dates'
+import { dateLabel, shiftDays, timeLabel, todayISO } from '../dates'
 import { money } from '../money'
 import type { Session } from '../session'
 import {
@@ -38,6 +38,7 @@ export function Home({
   onOpenOrder,
   onNewOrder,
   onUsers,
+  onPassword,
   onSignOut,
 }: {
   session: Session
@@ -46,6 +47,7 @@ export function Home({
   onOpenOrder: (id: string) => void
   onNewOrder: () => void
   onUsers: () => void
+  onPassword: () => void
   onSignOut: () => void
 }) {
   const isAdmin = session.user.role === 'admin'
@@ -124,10 +126,15 @@ export function Home({
       <header className="sticky top-0 z-10 border-b border-line bg-paper">
         <div className="flex items-start justify-between gap-3 px-4 pt-4">
           <div className="min-w-0">
-            <p className="truncate text-label text-muted">{session.user.companyName || 'Platform'}</p>
-            <h1 className="mt-0.5 text-title">Orders</h1>
+            <p className="truncate text-[0.9375rem] leading-tight font-medium text-muted">
+              {session.user.companyName || 'Platform'}
+            </p>
+            <h1 className="mt-1 text-title">Orders</h1>
           </div>
-          <GhostButton onClick={onSignOut}>Sign out</GhostButton>
+          <div className="flex shrink-0 items-center gap-1">
+            <GhostButton onClick={onPassword}>Password</GhostButton>
+            <GhostButton onClick={onSignOut}>Sign out</GhostButton>
+          </div>
         </div>
 
         <div className="flex items-center gap-1 pt-1 pl-2 pr-4">
@@ -209,13 +216,21 @@ export function Home({
             />
           </div>
         ) : (
-          <ul className="divide-y divide-line border-b border-line bg-surface">
-            {orders.map((order) => (
-              <li key={order.id}>
-                <OrderLine order={order} showCreator={isAdmin} onOpen={() => onOpenOrder(order.id)} />
-              </li>
-            ))}
-          </ul>
+          <>
+            {/* The columns have names, so a number is never read as a quantity. */}
+            <div className="grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-x-3 border-b border-line px-4 pt-3 pb-1.5 text-label text-muted">
+              <span className="text-right">Order</span>
+              <span>Customer</span>
+              <span className="text-right">Amount</span>
+            </div>
+            <ul className="divide-y divide-line border-b border-line bg-surface">
+              {orders.map((order) => (
+                <li key={order.id}>
+                  <OrderLine order={order} showCreator={isAdmin} onOpen={() => onOpenOrder(order.id)} />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
 
         {!loading && remaining > 0 ? (
@@ -267,13 +282,14 @@ function OrderLine({
     <button
       type="button"
       onClick={onOpen}
-      className="grid w-full grid-cols-[1.5rem_1fr_auto] items-start gap-x-3 px-4 py-3 text-left active:bg-line/30"
+      className="grid w-full grid-cols-[2.5rem_1fr_auto] items-start gap-x-3 px-4 py-3 text-left active:bg-line/30"
     >
       <span className="num pt-0.5 text-right text-label text-muted">{order.orderNumber}</span>
 
       <span className="min-w-0">
         <span className="block truncate text-row font-medium">{order.customerName}</span>
         <span className="mt-0.5 block text-meta text-muted">
+          <span className="num">{timeLabel(order.createdAt)}</span> ·{' '}
           <span className="num">{order.itemCount}</span> {order.itemCount === 1 ? 'item' : 'items'} ·{' '}
           <span className="num">{order.totalQuantity}</span> qty
           {showCreator && order.createdBy ? ` · ${order.createdBy.fullName}` : ''}

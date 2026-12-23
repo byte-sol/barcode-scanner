@@ -117,9 +117,9 @@ func TestOrderItemAndCustomerValidation(t *testing.T) {
 			status: http.StatusBadRequest, code: "INVALID_CUSTOMER",
 		},
 		{
-			name: "no address",
+			name: "no name",
 			body: map[string]any{"clientRef": uuid("v6"), "customer": map[string]any{
-				"name": "A", "phone": "1"},
+				"phone": "1"},
 				"items": []map[string]any{{"barcode": "890", "quantity": 1, "rate": 10}}},
 			status: http.StatusBadRequest, code: "INVALID_CUSTOMER",
 		},
@@ -152,6 +152,60 @@ func TestOrderItemAndCustomerValidation(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("%d orders were stored by requests that should have failed", count)
+	}
+}
+
+// Only the customer's name and phone are required. The address, the state and
+// the PIN code may all be left out, and the state and PIN are stored on their
+// own columns.
+func TestOnlyNameAndPhoneAreRequired(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+
+	status, created := call(t, http.MethodPost, "/api/orders", token, map[string]any{
+		"clientRef": uuid("bare"),
+		"customer":  map[string]any{"name": "Sunita Devi", "phone": "98765 43210"},
+		"items":     []map[string]any{{"barcode": "890", "quantity": 1, "rate": 10}},
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("an order with no address was refused: %d %v", status, created)
+	}
+
+	_, detail := call(t, http.MethodGet, "/api/orders/"+created["id"].(string), token, nil)
+	customer, _ := detail["customer"].(map[string]any)
+	if customer["address1"] != "" || customer["state"] != "" || customer["pincode"] != "" {
+		t.Fatalf("an empty address came back as %v", customer)
+	}
+
+	// The state and the PIN are kept as their own fields, not inside the city line.
+	status, created = call(t, http.MethodPost, "/api/orders", token, map[string]any{
+		"clientRef": uuid("stated"),
+		"customer": map[string]any{
+			"name": "Ravi Kumar", "phone": "98765",
+			"address1": "12, Model Town", "address3": "Patiala",
+			"state": "Punjab", "pincode": "147001",
+		},
+		"items": []map[string]any{{"barcode": "891", "quantity": 1, "rate": 10}},
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	_, detail = call(t, http.MethodGet, "/api/orders/"+created["id"].(string), token, nil)
+	customer, _ = detail["customer"].(map[string]any)
+	if customer["state"] != "Punjab" || customer["pincode"] != "147001" {
+		t.Fatalf("the state and PIN were not stored: %v", customer)
+	}
+
+	// A PIN code that is not digits is refused rather than stored.
+	status, body := call(t, http.MethodPost, "/api/orders", token, map[string]any{
+		"clientRef": uuid("badpin"),
+		"customer":  map[string]any{"name": "A", "phone": "1", "pincode": "14700A"},
+		"items":     []map[string]any{{"barcode": "892", "quantity": 1, "rate": 10}},
+	})
+	if status != http.StatusBadRequest || errorCode(body) != "INVALID_CUSTOMER" {
+		t.Fatalf("a PIN code of letters: %d %v", status, body)
 	}
 }
 

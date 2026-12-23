@@ -121,3 +121,67 @@ func TestPasswordResetRevokesExistingTokens(t *testing.T) {
 		t.Fatalf("login with the new password: %d %v", status, body)
 	}
 }
+
+// Someone changes their own password: the old one stops working, the new one
+// signs in, and the answer carries a fresh token so the device that made the
+// change stays signed in. Every other device is signed out.
+func TestUserChangesOwnPassword(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+
+	// A wrong current password is a 400, not a 401: a 401 would sign the person
+	// out of the screen they are typing on.
+	status, body := call(t, http.MethodPost, "/api/auth/password", token, map[string]any{
+		"currentPassword": "not-the-password", "newPassword": "newpassword1",
+	})
+	if status != http.StatusBadRequest || errorCode(body) != "INVALID_PASSWORD" {
+		t.Fatalf("wrong current password: %d %v", status, body)
+	}
+
+	// Too short is refused, the same rule the admin's reset follows.
+	if status, body := call(t, http.MethodPost, "/api/auth/password", token, map[string]any{
+		"currentPassword": "password123", "newPassword": "short",
+	}); status != http.StatusBadRequest || errorCode(body) != "INVALID_PASSWORD" {
+		t.Fatalf("a short new password: %d %v", status, body)
+	}
+
+	// The same password again is refused, because nothing would change.
+	if status, body := call(t, http.MethodPost, "/api/auth/password", token, map[string]any{
+		"currentPassword": "password123", "newPassword": "password123",
+	}); status != http.StatusBadRequest || errorCode(body) != "INVALID_PASSWORD" {
+		t.Fatalf("the same password: %d %v", status, body)
+	}
+
+	status, body = call(t, http.MethodPost, "/api/auth/password", token, map[string]any{
+		"currentPassword": "password123", "newPassword": "newpassword1",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("change password: %d %v", status, body)
+	}
+	fresh, _ := body["token"].(string)
+	if fresh == "" {
+		t.Fatalf("the answer carries no token: %v", body)
+	}
+
+	// The token from before the change is dead; the one in the answer works.
+	if status, body := call(t, http.MethodGet, "/api/auth/me", token, nil); status != http.StatusUnauthorized {
+		t.Fatalf("the old token still works: %d %v", status, body)
+	}
+	if status, body := call(t, http.MethodGet, "/api/auth/me", fresh, nil); status != http.StatusOK {
+		t.Fatalf("the new token does not work: %d %v", status, body)
+	}
+
+	// And the password that is stored is the new one.
+	if status, body := call(t, http.MethodPost, "/api/auth/login", "", map[string]any{
+		"username": "ravi", "password": "password123",
+	}); status != http.StatusUnauthorized {
+		t.Fatalf("the old password still signs in: %d %v", status, body)
+	}
+	if status, body := call(t, http.MethodPost, "/api/auth/login", "", map[string]any{
+		"username": "ravi", "password": "newpassword1",
+	}); status != http.StatusOK {
+		t.Fatalf("the new password does not sign in: %d %v", status, body)
+	}
+}

@@ -8,18 +8,23 @@ import {
   Confirm,
   ErrorNote,
   FooterBar,
+  GhostButton,
   Loading,
   Page,
   SecondaryButton,
   TopBar,
 } from '../ui'
 
-// The address is stored as three lines; the empty ones are left out when it is
-// shown, so a one-line address still reads as one line.
+// The address is stored as three lines plus the state and the PIN; the empty
+// parts are left out when it is shown, so a one-line address still reads as one
+// line, and the state and PIN share the last line the way they are written.
 function addressLines(customer: Customer): string[] {
-  return [customer.address1, customer.address2, customer.address3]
+  const lines = [customer.address1, customer.address2, customer.address3]
     .map((line) => line.trim())
     .filter((line) => line !== '')
+  const region = [customer.state.trim(), customer.pincode.trim()].filter((part) => part !== '').join(' ')
+  if (region !== '') lines.push(region)
+  return lines
 }
 
 // One order, read like a receipt: who it is for, what is on it, what it comes
@@ -32,12 +37,14 @@ export function OrderDetail({
   onBack,
   onChanged,
   onEdit,
+  onEditCustomer,
 }: {
   orderId: string
   refreshKey: number
   onBack: () => void
   onChanged: (message: string) => void
   onEdit: (order: Order) => void
+  onEditCustomer: (order: Order) => void
 }) {
   const [loaded, setLoaded] = useState<{ key: string; order: Order } | null>(null)
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
@@ -103,10 +110,22 @@ export function OrderDetail({
         ) : (
           <>
             <section className="px-4 pt-4">
-              <p className="text-title">{order.customer.name}</p>
-              <a href={`tel:${order.customer.phone}`} className="num mt-1 inline-block text-[1.0625rem] text-accent">
-                {order.customer.phone}
-              </a>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-title">{order.customer.name}</p>
+                  <a
+                    href={`tel:${order.customer.phone}`}
+                    className="num mt-1 inline-block text-[1.0625rem] text-accent"
+                  >
+                    {order.customer.phone}
+                  </a>
+                </div>
+                {/* Who the order is for is not part of the bill, so it stays
+                    editable even after the bill was written. */}
+                <GhostButton className="shrink-0" onClick={() => onEditCustomer(order)}>
+                  Edit customer
+                </GhostButton>
+              </div>
               <div className="mt-2 max-w-[34ch] space-y-0.5 text-meta leading-relaxed text-muted">
                 {addressLines(order.customer).map((line, index) => (
                   <p key={index}>{line}</p>

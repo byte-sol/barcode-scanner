@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { api, setToken } from './api'
+import { api, errorMessage, setToken } from './api'
 import type { Customer } from './api'
 import { clearDraft, draftHasContent, emptyCustomer, loadDraft, newClientRef, saveDraft } from './draft'
 import type { Draft, DraftItem } from './draft'
 import { clearSession, loadSession, saveSession } from './session'
 import type { Session } from './session'
 import { AdminUsers } from './screens/AdminUsers'
+import { ChangePassword } from './screens/ChangePassword'
 import { CustomerStep } from './screens/CustomerStep'
 import { Home } from './screens/Home'
 import { Login } from './screens/Login'
@@ -26,6 +27,8 @@ type Route =
   | { name: 'order'; id: string }
   | { name: 'customer'; clientRef: string; customer: Customer; items: DraftItem[]; orderId?: string }
   | { name: 'scan'; clientRef: string; customer: Customer; items: DraftItem[]; orderId?: string }
+  | { name: 'customerDetails'; orderId: string; customer: Customer }
+  | { name: 'password' }
   | { name: 'users' }
 
 export default function App() {
@@ -118,6 +121,9 @@ export default function App() {
           if (message) setNotice(message)
           setRoute({ name: 'home' })
         }}
+        onEditCustomer={(order) =>
+          setRoute({ name: 'customerDetails', orderId: order.id, customer: order.customer })
+        }
         onEdit={(order) =>
           setRoute({
             name: 'scan',
@@ -137,6 +143,40 @@ export default function App() {
 
   if (route.name === 'users') {
     return <AdminUsers onBack={() => setRoute({ name: 'home' })} />
+  }
+
+  if (route.name === 'password') {
+    return (
+      <ChangePassword
+        username={session.user.username}
+        onBack={() => setRoute({ name: 'home' })}
+        onChanged={(token) => {
+          // The answer carries a fresh token, because the change signs out every
+          // other device: this one takes the new one and stays where it is.
+          const next = { token, user: session.user }
+          setToken(token)
+          saveSession(next)
+          setSession(next)
+          setNotice('Password changed')
+          setRoute({ name: 'home' })
+        }}
+      />
+    )
+  }
+
+  if (route.name === 'customerDetails') {
+    return (
+      <CustomerDetails
+        orderId={route.orderId}
+        customer={route.customer}
+        onBack={() => setRoute({ name: 'order', id: route.orderId })}
+        onSaved={() => {
+          setRefreshKey((value) => value + 1)
+          setNotice('Customer details updated')
+          setRoute({ name: 'order', id: route.orderId })
+        }}
+      />
+    )
   }
 
   if (route.name === 'customer') {
@@ -229,6 +269,7 @@ export default function App() {
         onOpenOrder={(id) => setRoute({ name: 'order', id })}
         onNewOrder={startNewOrder}
         onUsers={() => setRoute({ name: 'users' })}
+        onPassword={() => setRoute({ name: 'password' })}
         onSignOut={signOut}
       />
 
@@ -272,5 +313,50 @@ export default function App() {
         </p>
       </Sheet>
     </Page>
+  )
+}
+
+// Changing who an order is for, from the order's own screen. It saves through
+// the customer endpoint, which leaves the items and the bill alone, so it works
+// on an order that already has a bill as well as on a pending one.
+function CustomerDetails({
+  orderId,
+  customer: initial,
+  onBack,
+  onSaved,
+}: {
+  orderId: string
+  customer: Customer
+  onBack: () => void
+  onSaved: () => void
+}) {
+  const [customer, setCustomer] = useState<Customer>(initial)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function save() {
+    setSaving(true)
+    setError('')
+    try {
+      await api.updateCustomer(orderId, customer)
+      onSaved()
+    } catch (problem) {
+      setError(errorMessage(problem))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <CustomerStep
+      customer={customer}
+      title="Customer"
+      subtitle="Order details"
+      continueLabel={saving ? 'Saving…' : 'Save details'}
+      error={error}
+      busy={saving}
+      onChange={setCustomer}
+      onBack={onBack}
+      onContinue={save}
+    />
   )
 }

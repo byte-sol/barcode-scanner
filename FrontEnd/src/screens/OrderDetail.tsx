@@ -112,10 +112,10 @@ export function OrderDetail({
             <section className="px-4 pt-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-title">{order.customer.name}</p>
+                  <p className="text-title break-words">{order.customer.name}</p>
                   <a
                     href={`tel:${order.customer.phone}`}
-                    className="num mt-1 inline-block text-[1.0625rem] text-accent"
+                    className="num mt-1 inline-block text-[1.0625rem] break-all text-accent"
                   >
                     {order.customer.phone}
                   </a>

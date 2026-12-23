@@ -7,11 +7,17 @@ import { Field, FooterBar, Page, PrimaryButton, TextInput, TopBar } from '../ui'
 // they are there.
 export function CustomerStep({
   customer,
+  title = 'New order',
+  subtitle = 'Step 1 of 2 · Customer',
+  continueLabel = 'Continue to scanning',
   onChange,
   onBack,
   onContinue,
 }: {
   customer: Customer
+  title?: string
+  subtitle?: string
+  continueLabel?: string
   onChange: (customer: Customer) => void
   onBack: () => void
   onContinue: () => void
@@ -21,7 +27,7 @@ export function CustomerStep({
 
   return (
     <Page>
-      <TopBar title="New order" subtitle="Step 1 of 2 · Customer" onBack={onBack} />
+      <TopBar title={title} subtitle={subtitle} onBack={onBack} />
 
       <main className="flex-1 px-4 pt-5 pb-32">
         <div className="space-y-5">
@@ -30,7 +36,6 @@ export function CustomerStep({
               value={customer.name}
               onChange={(event) => onChange({ ...customer, name: event.target.value })}
               placeholder="Ramesh Kumar"
-              autoFocus
             />
           </Field>
 
@@ -78,7 +83,7 @@ export function CustomerStep({
 
       <FooterBar>
         <PrimaryButton onClick={onContinue} disabled={!ready}>
-          Continue to scanning
+          {continueLabel}
         </PrimaryButton>
       </FooterBar>
     </Page>

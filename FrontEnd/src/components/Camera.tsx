@@ -8,9 +8,27 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 type CameraState = 'starting' | 'on' | 'blocked' | 'unsupported' | 'failed'
 
-export function Camera({ onScan, hideHint = false }: { onScan: (code: string) => void; hideHint?: boolean }) {
+// A phone has more than one camera and the one the browser picks is often the
+// wrong one for a small barcode, so the screen can ask for a particular device.
+export interface CameraDevice {
+  id: string
+  label: string
+}
+
+export function Camera({
+  onScan,
+  onDevices,
+  deviceId,
+  hideHint = false,
+}: {
+  onScan: (code: string) => void
+  onDevices?: (devices: CameraDevice[]) => void
+  deviceId?: string
+  hideHint?: boolean
+}) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const onScanRef = useRef(onScan)
+  const onDevicesRef = useRef(onDevices)
   const activeRef = useRef(true)
   const cleanupRef = useRef<(() => void) | null>(null)
   const runIdRef = useRef(0)
@@ -19,9 +37,15 @@ export function Camera({ onScan, hideHint = false }: { onScan: (code: string) =>
     onScanRef.current = onScan
   }, [onScan])
 
+  useEffect(() => {
+    onDevicesRef.current = onDevices
+  }, [onDevices])
+
   const [state, setState] = useState<CameraState>('starting')
   const [showManualHint, setShowManualHint] = useState(false)
 
+  // deviceId is a dependency: choosing another camera rebuilds this and the
+  // effect below stops the old stream and opens the new one.
   const startCamera = useCallback(async () => {
     cleanupRef.current?.()
     cleanupRef.current = null
@@ -36,33 +60,59 @@ export function Camera({ onScan, hideHint = false }: { onScan: (code: string) =>
     setState('starting')
     setShowManualHint(false)
 
-    const facingMode = { ideal: 'environment' }
-    let stream: MediaStream
-    try {
-      const supported = navigator.mediaDevices.getSupportedConstraints?.() as
-        | (MediaTrackSupportedConstraints & { focusMode?: boolean })
-        | undefined
-      const continuousFocus: MediaTrackConstraintSet & { focusMode: string } = { focusMode: 'continuous' }
+    const supported = navigator.mediaDevices.getSupportedConstraints?.() as
+      | (MediaTrackSupportedConstraints & { focusMode?: boolean })
+      | undefined
+    // The camera that was chosen last time, or the back one, which is the one
+    // pointed at the goods.
+    const target: MediaTrackConstraints = deviceId
+      ? { deviceId: { exact: deviceId } }
+      : { facingMode: { ideal: 'environment' } }
+    // Small barcodes need pixels, so the sharpest size is asked for first and
+    // 1280x720 is the floor.
+    const sharp = { width: { ideal: 1920 }, height: { ideal: 1080 } }
+    const plain = { width: { ideal: 1280 }, height: { ideal: 720 } }
+    // focusMode is a real constraint that the DOM types do not name yet.
+    const continuousFocus: MediaTrackConstraintSet & { focusMode: string } = { focusMode: 'continuous' }
+    const attempts: MediaTrackConstraints[] = []
+    // Continuous focus keeps a moving hand sharp, but not every phone takes the
+    // constraint, so each size is tried with it and then without.
+    if (supported?.focusMode) {
+      attempts.push({ ...target, ...sharp, advanced: [continuousFocus] })
+    }
+    attempts.push({ ...target, ...sharp }, { ...target, ...plain })
+    // The chosen camera may be gone (unplugged, or a different phone): the back
+    // camera is better than nothing.
+    if (deviceId) attempts.push({ ...plain, facingMode: { ideal: 'environment' } })
+
+    let stream: MediaStream | null = null
+    for (const video of attempts) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode,
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            ...(supported?.focusMode ? { advanced: [continuousFocus] } : {}),
-          },
-          audio: false,
-        })
+        stream = await navigator.mediaDevices.getUserMedia({ video, audio: false })
+        break
       } catch (error) {
         if (isStale()) return
+        // A refusal is not something another constraint set can fix.
         if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError')) {
-          throw error
+          break
         }
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false })
       }
-    } catch {
+    }
+    if (!stream) {
       if (!isStale()) setState('blocked')
       return
+    }
+
+    // Permission is granted now, so the devices have their real names. The
+    // picker on the scan screen is built from this.
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      const cameras = devices
+        .filter((device) => device.kind === 'videoinput')
+        .map((device, index) => ({ id: device.deviceId, label: cameraName(device, index) }))
+      if (!isStale()) onDevicesRef.current?.(cameras)
+    } catch {
+      // No list is not a failure: the stream in hand still scans.
     }
 
     const video = videoRef.current
@@ -94,9 +144,9 @@ export function Camera({ onScan, hideHint = false }: { onScan: (code: string) =>
     let detector: BarcodeDetectorInstance | undefined
     if ('BarcodeDetector' in window) {
       try {
-        const supported = await BarcodeDetector.getSupportedFormats()
+        const supportedFormats = await BarcodeDetector.getSupportedFormats()
         const formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code']
-          .filter((format) => supported.includes(format))
+          .filter((format) => supportedFormats.includes(format))
         if (formats.length) detector = new BarcodeDetector({ formats })
       } catch {
         // Try the library if the browser advertises a detector but cannot start it.
@@ -174,7 +224,7 @@ export function Camera({ onScan, hideHint = false }: { onScan: (code: string) =>
     }
 
     if (!isStale()) setState('on')
-  }, [])
+  }, [deviceId])
 
   useEffect(() => {
     activeRef.current = true
@@ -229,6 +279,16 @@ export function Camera({ onScan, hideHint = false }: { onScan: (code: string) =>
       )}
     </div>
   )
+}
+
+// Browsers name cameras "camera2 1, facing back" or just "USB Camera". The two
+// that matter on a phone get a plain name; anything else keeps its own.
+function cameraName(device: MediaDeviceInfo, index: number): string {
+  const label = device.label.trim()
+  if (/back|rear|environment/i.test(label)) return 'Back camera'
+  if (/front|user|face/i.test(label)) return 'Front camera'
+  if (label) return label
+  return `Camera ${index + 1}`
 }
 
 function title(state: CameraState): string {

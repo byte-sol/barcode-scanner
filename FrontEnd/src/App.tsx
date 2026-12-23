@@ -16,10 +16,15 @@ import { Page, PrimaryButton, SecondaryButton, Sheet } from './ui'
 
 // One screen at a time, chosen by this state. There is no router because there
 // is nothing to route to: every screen is one tap from the last.
+//
+// The items travel with the customer step, so going back to change a name and
+// then forward again to scanning lands on the same list. On an order that
+// already exists (orderId) the customer step is a detour from the scan screen
+// rather than the first step of a new order.
 type Route =
   | { name: 'home' }
   | { name: 'order'; id: string }
-  | { name: 'customer'; clientRef: string; customer: Customer }
+  | { name: 'customer'; clientRef: string; customer: Customer; items: DraftItem[]; orderId?: string }
   | { name: 'scan'; clientRef: string; customer: Customer; items: DraftItem[]; orderId?: string }
   | { name: 'users' }
 
@@ -93,7 +98,7 @@ export default function App() {
       return
     }
     clearDraft()
-    setRoute({ name: 'customer', clientRef: newClientRef(), customer: emptyCustomer() })
+    setRoute({ name: 'customer', clientRef: newClientRef(), customer: emptyCustomer(), items: [] })
   }
 
   function orderSaved(orderNumber: number) {
@@ -135,15 +140,41 @@ export default function App() {
   }
 
   if (route.name === 'customer') {
+    // Editing an existing order: the same fields, reached from the scan screen
+    // and going back to it, because the order is only saved from there.
+    const editingOrder = route.orderId !== undefined
     return (
       <CustomerStep
         customer={route.customer}
+        title={editingOrder ? 'Customer' : 'New order'}
+        subtitle={editingOrder ? 'Order details' : 'Step 1 of 2 · Customer'}
+        continueLabel={editingOrder ? 'Back to items' : 'Continue to scanning'}
         onChange={(customer) => {
-          saveDraft({ clientRef: route.clientRef, customer, items: [] })
+          // A draft only exists for a new order; an edit keeps its items in the
+          // route instead, so nothing is written over them here.
+          if (!editingOrder) saveDraft({ clientRef: route.clientRef, customer, items: route.items })
           setRoute({ ...route, customer })
         }}
-        onBack={() => setRoute({ name: 'home' })}
-        onContinue={() => setRoute({ name: 'scan', clientRef: route.clientRef, customer: route.customer, items: [] })}
+        onBack={() =>
+          editingOrder
+            ? setRoute({
+                name: 'scan',
+                clientRef: route.clientRef,
+                customer: route.customer,
+                items: route.items,
+                orderId: route.orderId,
+              })
+            : setRoute({ name: 'home' })
+        }
+        onContinue={() =>
+          setRoute({
+            name: 'scan',
+            clientRef: route.clientRef,
+            customer: route.customer,
+            items: route.items,
+            orderId: route.orderId,
+          })
+        }
       />
     )
   }
@@ -155,8 +186,24 @@ export default function App() {
         clientRef={route.clientRef}
         items={route.items}
         orderId={route.orderId}
-        onBack={() =>
-          setRoute(route.orderId ? { name: 'order', id: route.orderId } : { name: 'customer', clientRef: route.clientRef, customer: route.customer })
+        onBack={(items) =>
+          route.orderId
+            ? setRoute({ name: 'order', id: route.orderId })
+            : setRoute({
+                name: 'customer',
+                clientRef: route.clientRef,
+                customer: route.customer,
+                items,
+              })
+        }
+        onEditCustomer={(items) =>
+          setRoute({
+            name: 'customer',
+            clientRef: route.clientRef,
+            customer: route.customer,
+            items,
+            orderId: route.orderId,
+          })
         }
         onSaved={(orderNumber) => {
           // An edit came from the order's own screen, so it goes back there; a
@@ -210,7 +257,7 @@ export default function App() {
               onClick={() => {
                 clearDraft()
                 setRestoring(null)
-                setRoute({ name: 'customer', clientRef: newClientRef(), customer: emptyCustomer() })
+                setRoute({ name: 'customer', clientRef: newClientRef(), customer: emptyCustomer(), items: [] })
               }}
             >
               Discard and start fresh

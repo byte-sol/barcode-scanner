@@ -43,6 +43,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
       MIGRATIONS_DIR: /app/migrations
+      BILL_TOKEN: ${BILL_TOKEN:-byte_solutions}
     depends_on:
       db:
         condition: service_healthy

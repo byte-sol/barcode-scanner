@@ -91,11 +91,6 @@ export function OrderDetail({
         title={order ? `Order ${order.orderNumber}` : 'Order'}
         subtitle={order?.createdBy ? `Taken by ${order.createdBy.fullName}` : undefined}
         onBack={onBack}
-        action={
-          order ? (
-            <div className="pr-2">{pending ? <Chip tone="warn">Pending</Chip> : <Chip tone="good">Billed</Chip>}</div>
-          ) : null
-        }
       />
 
       <main className="flex-1 pb-28">
@@ -160,11 +155,14 @@ export function OrderDetail({
             </section>
 
             <section className="px-4 pt-4">
-              <p className="text-label text-muted">Bill</p>
+              <div className="flex items-center gap-2">
+                <p className="text-label text-muted">Bill</p>
+                <Chip tone={pending ? 'warn' : 'good'}>{pending ? 'Pending' : 'Billed'}</Chip>
+              </div>
 
               {pending ? (
                 <p className="mt-2 max-w-[34ch] text-meta leading-relaxed text-muted">
-                  Not generated yet. The bill is written by the shop's billing software, not here.
+                  The bill is written by the shop's billing software, not here.
                 </p>
               ) : (
                 <dl className="mt-2 divide-y divide-line border-t border-line">

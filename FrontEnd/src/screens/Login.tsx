@@ -31,7 +31,7 @@ export function Login({ onSignedIn }: { onSignedIn: (session: Session) => void }
     <Page>
       <form onSubmit={submit} className="flex min-h-dvh flex-col px-6 pt-20 pb-6">
         <div className="flex-1">
-          <svg width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true" className="text-ink">
+          <svg width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true" className="text-accent">
             <path
               d="M1 1v18M4 1v18M8.5 1v18M11 1v18M15.5 1v18M19 1v18M22 1v18M26.5 1v18M29 1v18M33 1v18"
               stroke="currentColor"

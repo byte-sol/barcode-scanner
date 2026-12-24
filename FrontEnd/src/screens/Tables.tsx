@@ -235,7 +235,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                 onClick={() => chooseTable(item.name)}
                 className={`flex w-full items-center gap-2 border-l-2 px-3 py-2 text-left text-meta ${
                   selected
-                    ? 'border-accent bg-surface font-medium text-ink'
+                    ? 'border-accent bg-surface font-medium text-accent'
                     : 'border-transparent text-muted hover:bg-surface hover:text-ink'
                 }`}
               >
@@ -260,7 +260,9 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             onMenu={() => setMenuOpen(true)}
             action={
               <div className="pr-1">
-                <GhostButton onClick={onSignOut}>Sign out</GhostButton>
+                <GhostButton tone="inverse" onClick={onSignOut}>
+                  Sign out
+                </GhostButton>
               </div>
             }
           />
@@ -463,7 +465,11 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                   aria-current={selected ? 'true' : undefined}
                   className="flex h-12 w-full items-center gap-3 text-left"
                 >
-                  <span className={`min-w-0 flex-1 truncate text-[0.9375rem] ${selected ? 'font-semibold text-ink' : 'text-ink'}`}>
+                  <span
+                    className={`min-w-0 flex-1 truncate text-[0.9375rem] ${
+                      selected ? 'font-semibold text-accent' : 'text-ink'
+                    }`}
+                  >
                     {item.name}
                   </span>
                   {selected ? (

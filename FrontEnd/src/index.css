@@ -43,8 +43,12 @@
   font-display: swap;
 }
 
-/* Six semantic tokens and one state colour. Nothing else is allowed to carry a
-   value: a colour that is not one of these does not exist in the app. */
+/* Six neutral tokens and three state colours. Nothing else is allowed to carry
+   a value: a colour that is not one of these does not exist in the app. The
+   accent is the one colour the app is allowed to be: it paints the header, the
+   primary action, the tab that is open, links and the focus ring. The three
+   states are the only other colours, and each one has a soft tint for its chip:
+   green for done, amber for waiting, red for delete and for what went wrong. */
 @theme {
   --font-sans: "Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Archivo", "Plex Sans", ui-sans-serif, sans-serif;
@@ -55,7 +59,11 @@
   --color-muted: #575d64;
   --color-line: #cdc7b8;
   --color-accent: #0b5b46;
+  --color-accent-soft: #e6efe9;
+  --color-warn: #8a5b00;
+  --color-warn-soft: #fbeed2;
   --color-danger: #9e2116;
+  --color-danger-soft: #f7e4e0;
 
   --text-label: 0.75rem;
   --text-label--line-height: 1.3;

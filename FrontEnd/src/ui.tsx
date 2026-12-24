@@ -31,13 +31,13 @@ export function TopBar({
   action?: ReactNode
 }) {
   return (
-    <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-paper px-2 py-2.5">
+    <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-accent bg-accent px-2 py-2.5 text-surface">
       {onBack ? (
         <button
           type="button"
           onClick={onBack}
           aria-label="Back"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink active:bg-line/40"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-surface active:bg-surface/15"
         >
           <ChevronLeft />
         </button>
@@ -47,7 +47,7 @@ export function TopBar({
           onClick={onMenu}
           aria-label="Choose a table"
           aria-haspopup="dialog"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink active:bg-line/40"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-surface active:bg-surface/15"
         >
           <MenuIcon />
         </button>
@@ -56,7 +56,7 @@ export function TopBar({
       )}
       <div className="min-w-0 flex-1 px-1">
         <h1 className="truncate text-[1.1875rem] leading-tight">{title}</h1>
-        {subtitle ? <p className="truncate text-label text-muted">{subtitle}</p> : null}
+        {subtitle ? <p className="truncate text-label text-surface/75">{subtitle}</p> : null}
       </div>
       {action}
     </header>
@@ -80,8 +80,10 @@ export function SecondaryButton({
   return (
     <button
       {...props}
-      className={`h-14 w-full rounded-md border border-line bg-surface text-[0.9375rem] font-medium active:bg-paper disabled:text-muted ${
-        tone === 'danger' ? 'text-danger' : 'text-ink'
+      className={`h-14 w-full rounded-md border text-[0.9375rem] font-medium disabled:text-muted ${
+        tone === 'danger'
+          ? 'border-danger/30 bg-danger-soft text-danger active:bg-danger/15'
+          : 'border-line bg-surface text-ink active:bg-paper'
       } ${className}`}
     />
   )
@@ -91,12 +93,18 @@ export function GhostButton({
   className = '',
   tone = 'default',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'default' | 'danger' | 'accent' }) {
-  const tones = { default: 'text-muted', danger: 'text-danger', accent: 'text-accent' }
+}: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'default' | 'danger' | 'accent' | 'inverse' }) {
+  // inverse is for the accent header, where a muted label would disappear.
+  const tones = {
+    default: 'text-muted active:bg-line/40 disabled:text-line',
+    danger: 'text-danger active:bg-danger-soft',
+    accent: 'text-accent active:bg-accent-soft',
+    inverse: 'text-surface active:bg-surface/15 disabled:text-surface/40',
+  }
   return (
     <button
       {...props}
-      className={`h-11 rounded-md px-3 text-meta font-medium active:bg-line/40 disabled:text-line ${tones[tone]} ${className}`}
+      className={`h-11 rounded-md px-3 text-meta font-medium ${tones[tone]} ${className}`}
     />
   )
 }
@@ -342,17 +350,29 @@ export function Confirm({
   )
 }
 
-export function Chip({ tone = 'neutral', children }: { tone?: 'neutral' | 'good' | 'warn'; children: ReactNode }) {
+// A state, said in one word and coloured: green for done, amber for waiting,
+// red for what was refused or went wrong, grey for everything else. The tint
+// keeps it quiet enough to sit in a list of thirty rows.
+export function Chip({
+  tone = 'neutral',
+  className = '',
+  children,
+}: {
+  tone?: 'neutral' | 'good' | 'warn' | 'bad'
+  className?: string
+  children: ReactNode
+}) {
   const tones = {
-    neutral: 'border-line text-muted',
-    good: 'border-accent text-accent',
-    warn: 'border-ink/40 text-ink',
+    neutral: 'border-line bg-paper text-muted',
+    good: 'border-accent/30 bg-accent-soft text-accent',
+    warn: 'border-warn/30 bg-warn-soft text-warn',
+    bad: 'border-danger/30 bg-danger-soft text-danger',
   }
   return (
     <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 text-label font-medium whitespace-nowrap ${tones[tone]}`}
+      className={`inline-flex max-w-full items-center rounded border px-2 py-0.5 text-label font-medium ${tones[tone]} ${className}`}
     >
-      {children}
+      <span className="truncate">{children}</span>
     </span>
   )
 }
@@ -368,7 +388,9 @@ export function EmptyState({ title, hint }: { title: string; hint: string }) {
 
 export function ErrorNote({ message }: { message: string }) {
   if (!message) return null
-  return <p className="border-l-2 border-danger py-1 pl-3 text-meta text-danger">{message}</p>
+  return (
+    <p className="border-l-2 border-danger bg-danger-soft py-1.5 pr-2 pl-3 text-meta text-danger">{message}</p>
+  )
 }
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {

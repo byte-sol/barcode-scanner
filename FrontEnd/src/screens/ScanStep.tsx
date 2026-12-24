@@ -259,7 +259,7 @@ export function ScanStep({
         onBack={() => onBack(items)}
         action={
           orderId ? (
-            <GhostButton className="mr-1" onClick={() => onEditCustomer(items)}>
+            <GhostButton tone="inverse" className="mr-1" onClick={() => onEditCustomer(items)}>
               Customer
             </GhostButton>
           ) : null
@@ -296,8 +296,9 @@ export function ScanStep({
               aria-live="polite"
               className="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t border-surface/25 bg-ink px-4 py-1 text-surface"
             >
-              <span className="min-w-0 flex-1 truncate text-label text-surface/75">
-                Added <span className="num text-surface">{lastAddedItem.barcode}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <Chip tone="good">Added</Chip>
+                <span className="num min-w-0 truncate text-label text-surface/75">{lastAddedItem.barcode}</span>
               </span>
               <span className="num shrink-0 text-meta font-semibold">
                 {money((Number(lastAddedItem.quantity) || 0) * (Number(lastAddedItem.rate) || 0))}
@@ -489,7 +490,8 @@ export function ScanStep({
           </>
         }
       >
-        <p className="text-meta text-ink">
+        <Chip tone="warn">Duplicate</Chip>
+        <p className="mt-2 text-meta text-ink">
           <span className="num">{duplicate?.barcode}</span> is already in this order. Change how many, or cancel.
         </p>
         <div className="mt-4">

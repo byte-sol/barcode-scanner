@@ -69,6 +69,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/orders/bill", s.handleSetBillByNumber)
 	mux.HandleFunc("PUT /api/orders/{id}/bill", s.authed(s.handleSetBill))
 
+	// The billing partner's read-only namespace: the shared bill token, one
+	// company per call, never a login.
+	mux.HandleFunc("GET /api/billing/orders", s.handleBillingOrders)
+
 	mux.HandleFunc("GET /api/admin/orders", s.authed(s.handleAdminOrders))
 	mux.HandleFunc("GET /api/admin/users", s.authed(s.handleAdminListUsers))
 	mux.HandleFunc("POST /api/admin/users", s.authed(s.handleAdminCreateUser))

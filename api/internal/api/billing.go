@@ -34,11 +34,16 @@ func (s *Server) handleBillingOrders(w http.ResponseWriter, r *http.Request) {
 
 	// The business day, the same one the shop's own Today list uses: midnight to
 	// midnight in the shop's timezone. A date wins over a range when both are
-	// sent; with neither, the list is today.
-	from, to, err := dateRange(q.Get("date"), q.Get("dateFrom"), q.Get("dateTo"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_DATE", "dates must be YYYY-MM-DD")
-		return
+	// sent. With neither, nothing bounds the dates and the list is every order
+	// the company has; page and pageSize keep that answer finite.
+	var from, to time.Time
+	if q.Get("date") != "" || q.Get("dateFrom") != "" || q.Get("dateTo") != "" {
+		var err error
+		from, to, err = dateRange(q.Get("date"), q.Get("dateFrom"), q.Get("dateTo"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_DATE", "dates must be YYYY-MM-DD")
+			return
+		}
 	}
 
 	billStatus, ok := billingBillStatus(q.Get("billStatus"))

@@ -121,8 +121,9 @@ next number.
   | `customerPhone` | Matched on digits only, so spaces and dashes do not matter. |
   | `page`, `pageSize` | Default 1 and 50; `pageSize` is capped at 200. |
 
-  With no `date` and no range the list is today. Newest first, with the total the
-  filter matched:
+  With no `date` and no range the list is every order the company has, however
+  old; `page` and `pageSize` keep that answer finite. Newest first, with the
+  total the filter matched:
 
   ```json
   {"orders": [ { ... } ], "total": 12, "page": 1, "pageSize": 50}

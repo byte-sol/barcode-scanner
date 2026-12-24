@@ -148,8 +148,12 @@ func TestBillingOrdersFilters(t *testing.T) {
 		return list(query)["total"].(float64)
 	}
 
-	// Today is two orders; the backdated one is on its own day.
-	if got := total(""); got != 2 {
+	// With no date at all the list is every order the company has, however old.
+	if got := total(""); got != 3 {
+		t.Fatalf("no date: %v", got)
+	}
+	// Today is the two that were made today.
+	if got := total("&date=" + time.Now().In(ist).Format("2006-01-02")); got != 2 {
 		t.Fatalf("today: %v", got)
 	}
 	if got := total("&date=" + oldDay); got != 1 {
@@ -168,7 +172,10 @@ func TestBillingOrdersFilters(t *testing.T) {
 	if got := total("&billStatus=billed"); got != 1 {
 		t.Fatalf("billed: %v", got)
 	}
-	if got := total("&billStatus=pending"); got != 1 {
+	if got := total("&billStatus=pending"); got != 2 {
+		t.Fatalf("every pending order: %v", got)
+	}
+	if got := total("&billStatus=pending&date=" + time.Now().In(ist).Format("2006-01-02")); got != 1 {
 		t.Fatalf("pending today: %v", got)
 	}
 	// A phone written with spaces still matches the digits.

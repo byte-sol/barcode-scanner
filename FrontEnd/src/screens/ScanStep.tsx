@@ -565,6 +565,7 @@ function LineFields({
             value={line.rate}
             onChange={(event) => onChange({ ...line, rate: event.target.value })}
             inputMode="decimal"
+            selectOnFocus
             placeholder="0.00"
             big
           />

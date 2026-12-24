@@ -1,5 +1,6 @@
 // The handful of pieces every screen shares. They are plain components with no
 // props beyond the obvious, so a screen reads like the thing it draws.
+import { useRef } from 'react'
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -158,11 +159,34 @@ export function Field({
 export function TextInput({
   className = '',
   big = false,
+  selectOnFocus = false,
+  onFocus,
+  onClick,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { big?: boolean; ref?: Ref<HTMLInputElement> }) {
+}: InputHTMLAttributes<HTMLInputElement> & {
+  big?: boolean
+  ref?: Ref<HTMLInputElement>
+  // A field the counter changes more often than it reads: the first tap takes
+  // the whole value so the next key replaces it instead of landing beside it.
+  // A second tap, with the field already open, puts the caret where it was
+  // tapped, so a single digit can still be corrected.
+  selectOnFocus?: boolean
+}) {
+  const justFocused = useRef(false)
   return (
     <input
       {...props}
+      onFocus={(event) => {
+        if (selectOnFocus) justFocused.current = true
+        onFocus?.(event)
+      }}
+      onClick={(event) => {
+        if (selectOnFocus && justFocused.current) {
+          justFocused.current = false
+          event.currentTarget.select()
+        }
+        onClick?.(event)
+      }}
       className={`h-12 w-full rounded-md border border-line bg-surface px-3 text-ink outline-none placeholder:text-muted/60 focus:border-accent focus:outline-none ${
         big ? 'num text-[1.125rem]' : 'text-[0.9375rem]'
       } ${className}`}
@@ -220,6 +244,7 @@ export function QuantityField({
             onChange={(event) => onChange(event.target.value)}
             inputMode="numeric"
             aria-label={label}
+            selectOnFocus
             big
             className="px-0 text-center"
           />

@@ -102,6 +102,46 @@ next number.
   endpoint never confirms that another shop's order exists. The id route
   `PUT /api/orders/{id}/bill` keeps its bearer token unchanged.
 
+- **The billing partner reads orders under the same secret, in its own
+  namespace.** `GET /api/billing/orders` is the only read route; there is no
+  single-order route, because `orderNumber` already narrows the list to one.
+
+  ```sh
+  curl -H "Authorization: Bearer $BILL_TOKEN" \
+    "https://pos.example.com/api/billing/orders?companyKey=SHOP000001&date=2026-12-25"
+  ```
+
+  | parameter | meaning |
+  | --- | --- |
+  | `companyKey` | Required. The only tenant boundary; every SQL predicate carries it. |
+  | `date` | One business day, `YYYY-MM-DD`, the same day the shop's Today list shows (midnight to midnight IST). Wins over a range when both are sent. |
+  | `dateFrom`, `dateTo` | An inclusive range of business days. |
+  | `orderNumber` | One order by the number the shop knows it by. |
+  | `billStatus` | `pending` or `billed` (`generated` is accepted too). Responses always say `generated`. |
+  | `customerPhone` | Matched on digits only, so spaces and dashes do not matter. |
+  | `page`, `pageSize` | Default 1 and 50; `pageSize` is capped at 200. |
+
+  With no `date` and no range the list is today. Newest first, with the total the
+  filter matched:
+
+  ```json
+  {"orders": [ { ... } ], "total": 12, "page": 1, "pageSize": 50}
+  ```
+
+  Each order carries exactly what `GET /api/orders/{id}` returns: `id`,
+  `orderNumber`, `clientRef`, `customer` (name, phone, address1-3, state,
+  pincode), `bill` (status, number, amount), `items` (barcode, quantity, rate,
+  value), `totals` (itemCount, totalQuantity, totalValue), `createdBy`,
+  `createdAt`, `updatedAt`. Amounts are strings with two decimals and times are
+  UTC RFC3339.
+
+  A company key nobody has, and a filter that matches nothing, are both
+  `200 {"orders": [], "total": 0, ...}`: this route never says whether a company
+  exists. A missing or wrong token is 401; a missing company key, an unreadable
+  date, an unknown `billStatus` or a non-numeric `orderNumber` is 400 with
+  `INVALID_COMPANY_KEY`, `INVALID_DATE`, `INVALID_BILL_STATUS` or
+  `INVALID_ORDER_NUMBER`.
+
 - **Tenancy is 404, not 403.** An order in another company is answered exactly
   like a missing one, so the API never confirms it exists.
 

@@ -3,6 +3,7 @@ import { api, errorMessage } from '../api'
 import type { AdminUser } from '../api'
 import { timeLabel } from '../dates'
 import {
+  Chip,
   Confirm,
   ErrorNote,
   Field,
@@ -94,9 +95,9 @@ export function AdminUsers({ onBack }: { onBack: () => void }) {
                   <p className="min-w-0 truncate text-row font-medium">{user.fullName}</p>
                   <p className="shrink-0 text-label text-muted">{user.role === 'admin' ? 'Admin' : 'User'}</p>
                 </div>
-                <p className="mt-0.5 text-meta text-muted">
-                  @{user.username}
-                  {user.isActive ? '' : ' · deactivated'}
+                <p className="mt-0.5 flex items-center gap-2 text-meta text-muted">
+                  <span className="min-w-0 truncate">@{user.username}</span>
+                  {user.isActive ? null : <Chip tone="neutral">Deactivated</Chip>}
                 </p>
                 <p className="mt-0.5 text-label text-muted">
                   {user.lastLoginAt ? `Last signed in ${timeLabel(user.lastLoginAt)}` : 'Never signed in'}

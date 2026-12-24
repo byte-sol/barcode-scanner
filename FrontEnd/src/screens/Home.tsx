@@ -7,6 +7,7 @@ import type { Session } from '../session'
 import {
   ChevronLeft,
   ChevronRight,
+  Chip,
   EmptyState,
   ErrorNote,
   FooterBar,
@@ -123,17 +124,21 @@ export function Home({
 
   return (
     <Page>
-      <header className="sticky top-0 z-10 border-b border-line bg-paper">
+      <header className="sticky top-0 z-10 border-b border-accent bg-accent text-surface">
         <div className="flex items-start justify-between gap-3 px-4 pt-4">
           <div className="min-w-0">
-            <p className="truncate text-[0.9375rem] leading-tight font-medium text-muted">
+            <p className="truncate text-[0.9375rem] leading-tight font-medium text-surface/80">
               {session.user.companyName || 'Platform'}
             </p>
             <h1 className="mt-1 text-title">Orders</h1>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <GhostButton onClick={onPassword}>Password</GhostButton>
-            <GhostButton onClick={onSignOut}>Sign out</GhostButton>
+            <GhostButton tone="inverse" onClick={onPassword}>
+              Password
+            </GhostButton>
+            <GhostButton tone="inverse" onClick={onSignOut}>
+              Sign out
+            </GhostButton>
           </div>
         </div>
 
@@ -142,14 +147,14 @@ export function Home({
             type="button"
             onClick={() => setDate(shiftDays(date, -1))}
             aria-label="Earlier day"
-            className="grid h-11 w-11 place-items-center rounded-md active:bg-line/40"
+            className="grid h-11 w-11 place-items-center rounded-md text-surface active:bg-surface/15"
           >
             <ChevronLeft />
           </button>
           <button
             type="button"
             onClick={() => setPicking((open) => !open)}
-            className="h-11 px-1 text-[0.9375rem] font-medium active:bg-line/30"
+            className="h-11 rounded-md px-1 text-[0.9375rem] font-medium text-surface active:bg-surface/15"
           >
             {dateLabel(date)}
           </button>
@@ -158,22 +163,22 @@ export function Home({
             onClick={() => setDate(shiftDays(date, 1))}
             disabled={date >= todayISO()}
             aria-label="Later day"
-            className="grid h-11 w-11 place-items-center rounded-md active:bg-line/40 disabled:text-line"
+            className="grid h-11 w-11 place-items-center rounded-md text-surface active:bg-surface/15 disabled:text-surface/40"
           >
             <ChevronRight />
           </button>
         </div>
 
-        <p className="px-4 pt-1 pb-3 text-meta text-muted">
+        <p className="px-4 pt-1 pb-3 text-meta text-surface/80">
           {loading ? (
             'Loading…'
           ) : (
             <>
-              <span className="num text-ink">{count}</span> {count === 1 ? 'order' : 'orders'}
+              <span className="num text-surface">{count}</span> {count === 1 ? 'order' : 'orders'}
               {totalValue === null ? null : (
                 <>
                   {' · '}
-                  <span className="num text-ink">{money(totalValue)}</span>
+                  <span className="num text-surface">{money(totalValue)}</span>
                 </>
               )}
             </>
@@ -192,7 +197,7 @@ export function Home({
                   setPicking(false)
                 }
               }}
-              className="h-11 w-full rounded-md border border-line bg-surface px-3 text-[0.9375rem]"
+              className="h-11 w-full rounded-md border border-accent/30 bg-surface px-3 text-[0.9375rem] text-ink"
             />
           </div>
         ) : null}
@@ -201,7 +206,9 @@ export function Home({
       <main className="flex-1 pb-32">
         {notice || error ? (
           <div className="space-y-2 px-4 pt-3">
-            {notice ? <p className="border-l-2 border-accent py-1 pl-3 text-meta text-accent">{notice}</p> : null}
+            {notice ? (
+              <p className="border-l-2 border-accent bg-accent-soft py-1.5 pr-2 pl-3 text-meta text-accent">{notice}</p>
+            ) : null}
             {error ? <ErrorNote message={error} /> : null}
           </div>
         ) : null}
@@ -315,12 +322,8 @@ function OrderLine({
         <span className="num w-full overflow-hidden text-[1rem] font-semibold text-ellipsis whitespace-nowrap">
           {money(order.totalValue)}
         </span>
-        <span
-          className={`mt-0.5 w-full overflow-hidden text-label text-ellipsis whitespace-nowrap ${
-            pending ? 'text-accent' : 'text-ink'
-          }`}
-        >
-          {pending ? 'Bill pending' : `Bill ${order.billNumber}`}
+        <span className="mt-1 flex w-full justify-end overflow-hidden">
+          <Chip tone={pending ? 'warn' : 'good'}>{pending ? 'Bill pending' : `Bill ${order.billNumber}`}</Chip>
         </span>
       </span>
     </button>

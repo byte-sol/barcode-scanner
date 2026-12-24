@@ -90,7 +90,7 @@ export function TableGrid({
                   <button
                     type="button"
                     onClick={() => onDelete(row)}
-                    className="h-8 rounded px-2 text-meta font-medium text-muted hover:bg-line/40 hover:text-danger"
+                    className="h-8 rounded px-2 text-meta font-medium text-danger/75 hover:bg-danger-soft hover:text-danger"
                   >
                     Delete
                   </button>

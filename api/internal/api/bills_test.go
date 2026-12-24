@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 )
@@ -185,5 +186,176 @@ func TestCustomerDetailsStayEditableAfterTheBill(t *testing.T) {
 	})
 	if status != http.StatusBadRequest || errorCode(body) != "INVALID_CUSTOMER" {
 		t.Fatalf("a blank name: %d %v", status, body)
+	}
+}
+
+// The call the shop's billing software makes: the company and the order number
+// in the body, no id, and the shared secret as a bearer token instead of a login.
+// The number is unique within the company for good, so it names one order
+// without a date.
+func TestSetBillByShopNumber(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+
+	status, created := call(t, http.MethodPost, "/api/orders", token, orderBody(uuid("shop01"), "890"))
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	number := created["orderNumber"].(float64)
+
+	status, body := callWith(t, http.MethodPut, "/api/orders/bill",
+		map[string]string{"Authorization": "Bearer test-bill-token"},
+		map[string]any{
+			"companyKey":  "SHOP000001",
+			"orderNumber": number,
+			"billNumber":  "BL/2026/00021",
+			"billAmount":  286.5,
+		})
+	if status != http.StatusOK {
+		t.Fatalf("set bill by number: %d %v", status, body)
+	}
+	if body["billStatus"] != "generated" || body["billNumber"] != "BL/2026/00021" || body["billAmount"] != "286.50" {
+		t.Fatalf("bill answer: %v", body)
+	}
+
+	// The same order, read by its id, carries the bill.
+	_, detail := call(t, http.MethodGet, "/api/orders/"+created["id"].(string), token, nil)
+	bill, _ := detail["bill"].(map[string]any)
+	if bill["status"] != "generated" || bill["number"] != "BL/2026/00021" || bill["amount"] != "286.50" {
+		t.Fatalf("stored bill: %v", bill)
+	}
+
+	// The id route still works on the same order, with its bearer token.
+	status, body = call(t, http.MethodPut, "/api/orders/"+created["id"].(string)+"/bill", token,
+		map[string]any{"billNumber": "BL/2026/00021-A", "billAmount": 280})
+	if status != http.StatusOK || body["billNumber"] != "BL/2026/00021-A" {
+		t.Fatalf("the id route: %d %v", status, body)
+	}
+}
+
+// Without the shared secret the call is refused before anything else happens,
+// and a wrong secret is refused exactly like a missing one, so neither says
+// whether the company or the order is real.
+func TestSetBillByShopNumberNeedsTheToken(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+	_, created := call(t, http.MethodPost, "/api/orders", token, orderBody(uuid("shop02"), "890"))
+	number := created["orderNumber"].(float64)
+
+	body := map[string]any{"companyKey": "SHOP000001", "orderNumber": number, "billNumber": "17", "billAmount": 10}
+
+	missing, missingBody := callWith(t, http.MethodPut, "/api/orders/bill", nil, body)
+	wrong, wrongBody := callWith(t, http.MethodPut, "/api/orders/bill",
+		map[string]string{"Authorization": "Bearer not-the-token"}, body)
+	if missing != http.StatusUnauthorized || wrong != http.StatusUnauthorized {
+		t.Fatalf("missing %d %v, wrong %d %v", missing, missingBody, wrong, wrongBody)
+	}
+	if fmt.Sprint(missingBody) != fmt.Sprint(wrongBody) {
+		t.Fatalf("a missing token and a wrong one answered differently: %v vs %v", missingBody, wrongBody)
+	}
+
+	// A login token is not the shared secret, so it is refused here.
+	status, answer := call(t, http.MethodPut, "/api/orders/bill", token, body)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("a login token was accepted: %d %v", status, answer)
+	}
+
+	// And nothing was written.
+	_, detail := call(t, http.MethodGet, "/api/orders/"+created["id"].(string), token, nil)
+	if bill, _ := detail["bill"].(map[string]any); bill["status"] != "pending" {
+		t.Fatalf("a refused call wrote a bill: %v", bill)
+	}
+}
+
+// A company key that is not the order's company finds nothing, and the same
+// answer covers an unknown number, so the endpoint never confirms that another
+// shop's order exists.
+func TestSetBillByShopNumberRefusesAnotherCompanysKey(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createCompany(t, "SHOP000002", "Verma Traders")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	createUser(t, "SHOP000002", "neha", "password123", "user")
+	ravi := login(t, "ravi", "password123")
+	neha := login(t, "neha", "password123")
+
+	_, mine := call(t, http.MethodPost, "/api/orders", ravi, orderBody(uuid("shop03"), "890"))
+	_, theirs := call(t, http.MethodPost, "/api/orders", neha, orderBody(uuid("shop04"), "891"))
+	if mine["orderNumber"] != theirs["orderNumber"] {
+		t.Fatalf("the two shops do not both have order 1: %v %v", mine["orderNumber"], theirs["orderNumber"])
+	}
+
+	// Shop one's key with shop two's order number: shop one has no order 2, so
+	// this is a miss, not a write on shop two's order.
+	status, body := callWith(t, http.MethodPut, "/api/orders/bill",
+		map[string]string{"Authorization": "Bearer test-bill-token"},
+		map[string]any{"companyKey": "SHOP000001", "orderNumber": 2, "billNumber": "17", "billAmount": 10})
+	if status != http.StatusNotFound || errorCode(body) != "NOT_FOUND" {
+		t.Fatalf("a key with no such order: %d %v", status, body)
+	}
+
+	// Neither order was touched.
+	for _, pair := range []struct {
+		token string
+		id    string
+	}{{ravi, mine["id"].(string)}, {neha, theirs["id"].(string)}} {
+		_, detail := call(t, http.MethodGet, "/api/orders/"+pair.id, pair.token, nil)
+		bill, _ := detail["bill"].(map[string]any)
+		if bill["status"] != "pending" {
+			t.Fatalf("order %s was billed by the refused call: %v", pair.id, bill)
+		}
+	}
+
+	// Each shop writes its own order 1 with its own key.
+	for _, key := range []string{"SHOP000001", "SHOP000002"} {
+		status, body := callWith(t, http.MethodPut, "/api/orders/bill",
+			map[string]string{"Authorization": "Bearer test-bill-token"},
+			map[string]any{"companyKey": key, "orderNumber": 1, "billNumber": "1", "billAmount": 5})
+		if status != http.StatusOK || body["billNumber"] != "1" {
+			t.Fatalf("%s could not bill its own order 1: %d %v", key, status, body)
+		}
+	}
+}
+
+// The body is checked before anything is written.
+func TestSetBillByShopNumberValidatesTheBody(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	token := login(t, "ravi", "password123")
+	_, created := call(t, http.MethodPost, "/api/orders", token, orderBody(uuid("shop05"), "890"))
+	number := created["orderNumber"].(float64)
+
+	headers := map[string]string{"Authorization": "Bearer test-bill-token"}
+	cases := []struct {
+		body   map[string]any
+		status int
+		code   string
+	}{
+		{map[string]any{"orderNumber": number, "billNumber": "17"}, http.StatusBadRequest, "INVALID_COMPANY_KEY"},
+		{map[string]any{"companyKey": "SHOP000001", "billNumber": "17"}, http.StatusBadRequest, "INVALID_ORDER_NUMBER"},
+		{map[string]any{"companyKey": "SHOP000001", "orderNumber": 0, "billNumber": "17"}, http.StatusBadRequest, "INVALID_ORDER_NUMBER"},
+		{map[string]any{"companyKey": "SHOP000001", "orderNumber": 1.5, "billNumber": "17"}, http.StatusBadRequest, "INVALID_ORDER_NUMBER"},
+		{map[string]any{"companyKey": "SHOP000001", "orderNumber": 99, "billNumber": "17"}, http.StatusNotFound, "NOT_FOUND"},
+		{map[string]any{"companyKey": "SHOP000001", "orderNumber": number, "billNumber": "  "}, http.StatusBadRequest, "INVALID_BILL"},
+		{map[string]any{"companyKey": "SHOP000001", "orderNumber": number, "billNumber": "17", "billAmount": -1}, http.StatusBadRequest, "INVALID_BILL"},
+	}
+	for _, c := range cases {
+		status, body := callWith(t, http.MethodPut, "/api/orders/bill", headers, c.body)
+		if status != c.status || errorCode(body) != c.code {
+			t.Fatalf("%v: got %d %v, wanted %d %s", c.body, status, body, c.status, c.code)
+		}
+	}
+
+	// The id route keeps its login token: the shared bill secret does not open
+	// it.
+	status, answer := callWith(t, http.MethodPut, "/api/orders/"+created["id"].(string)+"/bill",
+		headers, map[string]any{"billNumber": "17", "billAmount": 1})
+	if status != http.StatusUnauthorized {
+		t.Fatalf("the id route accepted the bill token: %d %v", status, answer)
 	}
 }

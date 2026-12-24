@@ -64,6 +64,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/orders/{id}", s.authed(s.handleUpdateOrder))
 	mux.HandleFunc("DELETE /api/orders/{id}", s.authed(s.handleDeleteOrder))
 	mux.HandleFunc("PATCH /api/orders/{id}/customer", s.authed(s.handleUpdateCustomer))
+	// The shop's billing software names the company and the order number in the
+	// body and sends the shared secret in X-Bill-Token, so it needs no login.
+	mux.HandleFunc("PUT /api/orders/bill", s.handleSetBillByNumber)
 	mux.HandleFunc("PUT /api/orders/{id}/bill", s.authed(s.handleSetBill))
 
 	mux.HandleFunc("GET /api/admin/orders", s.authed(s.handleAdminOrders))

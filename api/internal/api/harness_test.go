@@ -57,6 +57,7 @@ func TestMain(m *testing.M) {
 		// The tests all arrive from 127.0.0.1, so the production limit of ten
 		// attempts a minute would throttle the suite itself.
 		LoginAttempts: 100000,
+		BillToken:     "test-bill-token",
 	})
 	if err := testServer.LoadTables(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "tables:", err)
@@ -147,6 +148,24 @@ func login(t *testing.T, username, password string) string {
 // call sends one request and decodes the JSON answer.
 func call(t *testing.T, method, path, token string, body any) (int, map[string]any) {
 	t.Helper()
+	return callAt(t, testHTTP, method, path, token, body)
+}
+
+// callWith sends one request with extra headers, for the calls that carry
+// something other than a bearer token.
+func callWith(t *testing.T, method, path string, headers map[string]string, body any) (int, map[string]any) {
+	t.Helper()
+	return doJSON(t, testHTTP, method, path, "", headers, body)
+}
+
+// callAt is the same against any server, for the tests that build their own.
+func callAt(t *testing.T, server *httptest.Server, method, path, token string, body any) (int, map[string]any) {
+	t.Helper()
+	return doJSON(t, server, method, path, token, nil, body)
+}
+
+func doJSON(t *testing.T, server *httptest.Server, method, path, token string, headers map[string]string, body any) (int, map[string]any) {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -155,7 +174,7 @@ func call(t *testing.T, method, path, token string, body any) (int, map[string]a
 		}
 		reader = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequest(method, testHTTP.URL+path, reader)
+	req, err := http.NewRequest(method, server.URL+path, reader)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -165,7 +184,10 @@ func call(t *testing.T, method, path, token string, body any) (int, map[string]a
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := testHTTP.Client().Do(req)
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	resp, err := server.Client().Do(req)
 	if err != nil {
 		t.Fatalf("do %s %s: %v", method, path, err)
 	}

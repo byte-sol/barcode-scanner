@@ -17,6 +17,7 @@ type Config struct {
 	AllowedOrigins []string      // exact origins allowed by CORS
 	MigrationsDir  string        // folder of numbered .sql files
 	LoginAttempts  int           // login attempts per minute per IP
+	BillToken      string        // the shared X-Bill-Token the billing software sends
 }
 
 func Load() (Config, error) {
@@ -31,6 +32,10 @@ func Load() (Config, error) {
 		TokenTTL:      30 * 24 * time.Hour,
 		MigrationsDir: env("MIGRATIONS_DIR", "migrations"),
 		LoginAttempts: atoiDefault(env("LOGIN_ATTEMPTS_PER_MINUTE", "10"), 10),
+		// The one shared secret the billing software sends as X-Bill-Token. It
+		// is read here so it can be changed without touching the code; the
+		// default is the value the shop's software already uses.
+		BillToken: env("BILL_TOKEN", "byte_solutions"),
 	}
 	for _, o := range strings.Split(env("ALLOWED_ORIGINS", ""), ",") {
 		if o = strings.TrimSpace(o); o != "" {

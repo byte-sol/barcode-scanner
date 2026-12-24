@@ -72,9 +72,36 @@ next number.
 - **There is no bill numbering here.** Another piece of software works out the
   number; `PUT /api/orders/{id}/bill` stores it with the amount and flips the
   order from `pending` to `generated`. The format is never checked.
-- **A generated bill freezes the order.** Items and customer can no longer change
-  and the order cannot be deleted; only the bill number and amount can, through
-  the same endpoint.
+- **The billing software can name the order the way the shop does.**
+  `PUT /api/orders/bill` takes the company and the order number in the body, so
+  a caller that printed "order 3" does not need the UUID this service minted.
+  It takes no login: the shop's billing software sends one shared secret as a
+  bearer token instead of a user's, so it never has to hold a password.
+
+  ```sh
+  curl -X PUT https://pos.example.com/api/orders/bill \
+    -H "Authorization: Bearer $BILL_TOKEN" -H "Content-Type: application/json" \
+    -d '{"companyKey":"SHOP000001","orderNumber":3,"billNumber":"BL/2026/00021","billAmount":286.5}'
+  ```
+
+  `companyKey` and `orderNumber` are required and are used together; the number
+  is unique within its company for good, because `counters` only goes up and
+  `(company_key, order_number)` is unique, so no date is needed. `billNumber`
+  and `billAmount` are validated exactly as on the id route, and the answer is
+  the same shape.
+
+  The secret is read from `BILL_TOKEN` and falls back to `byte_solutions` when
+  it is unset; set it in `api/.env` and in the billing software together to
+  change it without a code change. It goes in the ordinary `Authorization:
+  Bearer` header, so the call looks like any other, but it is not a login token:
+  a user's token sent here is just a value that does not match. A missing or
+  wrong token is 401 and is refused before the body is read, so it says nothing
+  about any shop or order.
+  Every other miss - an unknown company key, an unknown number, an order that
+  belongs to another company - is the same 404 `{"code":"NOT_FOUND"}`, so the
+  endpoint never confirms that another shop's order exists. The id route
+  `PUT /api/orders/{id}/bill` keeps its bearer token unchanged.
+
 - **Tenancy is 404, not 403.** An order in another company is answered exactly
   like a missing one, so the API never confirms it exists.
 

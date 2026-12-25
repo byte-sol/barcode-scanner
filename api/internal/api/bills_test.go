@@ -137,9 +137,10 @@ func TestBillOnAnotherCompanysOrderIsNotFound(t *testing.T) {
 	}
 }
 
-// A bill freezes the items, but who the order is for is not part of the bill, so
-// the customer details can still be corrected once it has been written.
-func TestCustomerDetailsStayEditableAfterTheBill(t *testing.T) {
+// A bill freezes the order, customer details included: the shop's software has
+// been given the bill, so changing who it was for would leave two records that
+// disagree. The same details stay editable while the order is pending.
+func TestTheBillFreezesTheCustomer(t *testing.T) {
 	reset(t)
 	createCompany(t, "SHOP000001", "Sharma Kirana")
 	createUser(t, "SHOP000001", "ravi", "password123", "user")
@@ -158,14 +159,19 @@ func TestCustomerDetailsStayEditableAfterTheBill(t *testing.T) {
 			"address1": "12, Model Town", "state": "Delhi", "pincode": "110009",
 		},
 	})
-	if status != http.StatusOK {
+	if status != http.StatusConflict || errorCode(body) != "ORDER_LOCKED" {
 		t.Fatalf("customer after the bill: %d %v", status, body)
 	}
-	customer, _ := body["customer"].(map[string]any)
-	if customer["name"] != "Sunita Devi" || customer["state"] != "Delhi" || customer["pincode"] != "110009" {
-		t.Fatalf("the customer was not saved: %v", customer)
-	}
 
+	// The order is exactly as it was: same customer, same bill, same items.
+	status, body = call(t, http.MethodGet, "/api/orders/"+id, token, nil)
+	if status != http.StatusOK {
+		t.Fatalf("read the order: %d %v", status, body)
+	}
+	customer, _ := body["customer"].(map[string]any)
+	if customer["name"] != "Ravi Kumar" {
+		t.Fatalf("the customer changed anyway: %v", customer)
+	}
 	// The bill and the items are exactly as they were.
 	bill, _ := body["bill"].(map[string]any)
 	if bill["status"] != "generated" || bill["number"] != "18" {
@@ -180,12 +186,27 @@ func TestCustomerDetailsStayEditableAfterTheBill(t *testing.T) {
 		t.Fatalf("the item changed: %v", item)
 	}
 
-	// A name is still required, so an empty one is refused.
-	status, body = call(t, http.MethodPatch, "/api/orders/"+id+"/customer", token, map[string]any{
-		"customer": map[string]any{"name": "  ", "phone": "1"},
+	// While the order is pending the customer is editable, and a name is still
+	// required, so an empty one is refused.
+	_, pending := call(t, http.MethodPost, "/api/orders", token, orderBody(uuid("bill06"), "891"))
+	pendingID := pending["id"].(string)
+	status, body = call(t, http.MethodPatch, "/api/orders/"+pendingID+"/customer", token, map[string]any{
+		"customer": map[string]any{"name": "  ", "phone": "98765 43210"},
 	})
 	if status != http.StatusBadRequest || errorCode(body) != "INVALID_CUSTOMER" {
-		t.Fatalf("a blank name: %d %v", status, body)
+		t.Fatalf("a blank name on a pending order: %d %v", status, body)
+	}
+	status, body = call(t, http.MethodPatch, "/api/orders/"+pendingID+"/customer", token, map[string]any{
+		"customer": map[string]any{
+			"name": "Sunita Devi", "phone": "98765 43210",
+			"address1": "12, Model Town", "state": "Delhi", "pincode": "110009",
+		},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("customer while pending: %d %v", status, body)
+	}
+	if saved, _ := body["customer"].(map[string]any); saved["name"] != "Sunita Devi" || saved["pincode"] != "110009" {
+		t.Fatalf("the pending customer was not saved: %v", saved)
 	}
 }
 

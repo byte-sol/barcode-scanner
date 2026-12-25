@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	// The console's account routes: a platform account can make and repair
 	// accounts in any company, and make and repair other platform accounts.
 	mux.HandleFunc("POST /api/superadmin/users", s.authed(s.handleSuperadminCreateUser))
+	mux.HandleFunc("PATCH /api/superadmin/users/{id}", s.authed(s.handleSuperadminUpdateUser))
 	mux.HandleFunc("POST /api/superadmin/users/{id}/reset-password", s.authed(s.handleSuperadminResetUserPassword))
 	mux.HandleFunc("POST /api/superadmin/superadmins", s.authed(s.handleSuperadminCreateSuperadmin))
 	mux.HandleFunc("PATCH /api/superadmin/superadmins/{id}", s.authed(s.handleSuperadminUpdate))

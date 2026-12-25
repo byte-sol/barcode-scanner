@@ -404,3 +404,246 @@ export function CreateOrderSheet({ onClose, onDone }: { onClose: () => void; onD
     </Sheet>
   )
 }
+
+// Editing the things a form knows how to change. A row from the grid arrives as
+// strings, so each sheet takes exactly the fields it edits.
+export function EditCompanySheet({
+  companyKey,
+  name,
+  isActive,
+  onClose,
+  onDone,
+}: {
+  companyKey: string
+  name: string
+  isActive: boolean
+  onClose: () => void
+  onDone: () => void
+}) {
+  const [nextName, setNextName] = useState(name)
+  const [active, setActive] = useState(isActive)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await api.updateCompany(companyKey, { name: nextName.trim(), isActive: active })
+      onDone()
+    } catch (problem) {
+      setError(errorMessage(problem))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet
+      open
+      title="Edit company"
+      onClose={onClose}
+      footer={<Foot busy={busy} ready={nextName.trim() !== ''} label="Save changes" onCancel={onClose} onSubmit={save} />}
+    >
+      <div className="space-y-4">
+        <Field label="Company key" hint="The key never changes.">
+          <TextInput value={companyKey} readOnly disabled />
+        </Field>
+        <Field label="Company name">
+          <TextInput value={nextName} onChange={(event) => setNextName(event.target.value)} />
+        </Field>
+        <ActiveToggle active={active} onChange={setActive} />
+        {error ? <ErrorNote message={error} /> : null}
+      </div>
+    </Sheet>
+  )
+}
+
+export function EditUserSheet({
+  id,
+  companyKey,
+  fullName,
+  username,
+  role,
+  isActive,
+  onClose,
+  onDone,
+}: {
+  id: string
+  companyKey: string
+  fullName: string
+  username: string
+  role: 'admin' | 'user'
+  isActive: boolean
+  onClose: () => void
+  onDone: () => void
+}) {
+  const [name, setName] = useState(fullName)
+  const [user, setUser] = useState(username)
+  const [nextRole, setNextRole] = useState<'admin' | 'user'>(role)
+  const [active, setActive] = useState(isActive)
+  const [resetting, setResetting] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await api.consoleUpdateUser(id, {
+        fullName: name.trim(),
+        username: user.trim(),
+        role: nextRole,
+        isActive: active,
+      })
+      onDone()
+    } catch (problem) {
+      setError(errorMessage(problem))
+      setBusy(false)
+    }
+  }
+
+  if (resetting) {
+    return (
+      <ResetPasswordSheet
+        title={`New password for ${fullName}`}
+        hint="They are signed out everywhere as soon as you save."
+        onClose={() => setResetting(false)}
+        onSubmit={async (password) => {
+          await api.consoleResetUserPassword(id, password)
+          onDone()
+        }}
+      />
+    )
+  }
+
+  return (
+    <Sheet
+      open
+      title="Edit user"
+      onClose={onClose}
+      footer={<Foot busy={busy} ready={name.trim() !== ''} label="Save changes" onCancel={onClose} onSubmit={save} />}
+    >
+      <div className="space-y-4">
+        <Field label="Company key" hint="A user belongs to one company.">
+          <TextInput value={companyKey} readOnly disabled />
+        </Field>
+        <Field label="Full name">
+          <TextInput value={name} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <Field label="Username" hint="Three or more letters, numbers, dots, dashes or underscores.">
+          <TextInput value={user} onChange={(event) => setUser(event.target.value)} autoCapitalize="none" autoCorrect="off" />
+        </Field>
+        <div>
+          <p className="mb-1.5 text-label font-medium text-muted">Role</p>
+          <div className="grid grid-cols-2 border border-line">
+            {(['user', 'admin'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => setNextRole(option)}
+                className={`h-11 text-meta font-medium ${
+                  nextRole === option ? 'bg-accent text-surface' : 'bg-surface text-muted'
+                } ${option === 'admin' ? 'border-l border-line' : ''}`}
+              >
+                {option === 'user' ? 'Shop user' : 'Admin'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <ActiveToggle active={active} onChange={setActive} />
+        <div className="border-t border-line pt-3">
+          <SecondaryButton onClick={() => setResetting(true)}>Reset password</SecondaryButton>
+        </div>
+        {error ? <ErrorNote message={error} /> : null}
+      </div>
+    </Sheet>
+  )
+}
+
+export function EditSuperadminSheet({
+  id,
+  username,
+  isActive,
+  onClose,
+  onDone,
+}: {
+  id: string
+  username: string
+  isActive: boolean
+  onClose: () => void
+  onDone: () => void
+}) {
+  const [name, setName] = useState(username)
+  const [active, setActive] = useState(isActive)
+  const [resetting, setResetting] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      await api.consoleUpdateSuperadmin(id, { username: name.trim(), isActive: active })
+      onDone()
+    } catch (problem) {
+      setError(errorMessage(problem))
+      setBusy(false)
+    }
+  }
+
+  if (resetting) {
+    return (
+      <ResetPasswordSheet
+        title={`New password for ${username}`}
+        hint="The account is signed out everywhere as soon as you save."
+        onClose={() => setResetting(false)}
+        onSubmit={async (password) => {
+          await api.consoleResetSuperadminPassword(id, password)
+          onDone()
+        }}
+      />
+    )
+  }
+
+  return (
+    <Sheet
+      open
+      title="Edit platform account"
+      onClose={onClose}
+      footer={<Foot busy={busy} ready={name.trim() !== ''} label="Save changes" onCancel={onClose} onSubmit={save} />}
+    >
+      <div className="space-y-4">
+        <Field label="Username" hint="Three or more letters, numbers, dots, dashes or underscores.">
+          <TextInput value={name} onChange={(event) => setName(event.target.value)} autoCapitalize="none" autoCorrect="off" />
+        </Field>
+        <ActiveToggle active={active} onChange={setActive} />
+        <div className="border-t border-line pt-3">
+          <SecondaryButton onClick={() => setResetting(true)}>Reset password</SecondaryButton>
+        </div>
+        {error ? <ErrorNote message={error} /> : null}
+      </div>
+    </Sheet>
+  )
+}
+
+function ActiveToggle({ active, onChange }: { active: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <div>
+      <p className="mb-1.5 text-label font-medium text-muted">Active</p>
+      <div className="grid grid-cols-2 border border-line">
+        {[true, false].map((option) => (
+          <button
+            key={String(option)}
+            type="button"
+            onClick={() => onChange(option)}
+            className={`h-11 text-meta font-medium ${
+              active === option ? 'bg-accent text-surface' : 'bg-surface text-muted'
+            } ${option === false ? 'border-l border-line' : ''}`}
+          >
+            {option ? 'Active' : 'Deactivated'}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}

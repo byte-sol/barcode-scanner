@@ -644,7 +644,10 @@ func (s *Server) handleUpdateCustomer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if status, code, msg := s.lockOrder(r.Context(), acct, id, false); status != 0 {
+	// A bill freezes the order, customer details included: once the shop's
+	// software has been given the bill, changing who it was for would leave the
+	// two records disagreeing.
+	if status, code, msg := s.lockOrder(r.Context(), acct, id, true); status != 0 {
 		writeError(w, status, code, msg)
 		return
 	}

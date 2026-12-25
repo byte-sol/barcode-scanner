@@ -8,6 +8,9 @@ import {
   CreateOrderSheet,
   CreateSuperadminSheet,
   CreateUserSheet,
+  EditCompanySheet,
+  EditSuperadminSheet,
+  EditUserSheet,
 } from './ConsoleForms'
 import {
   Confirm,
@@ -58,12 +61,19 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
   // form instead of a blank row; order_items and order_users have none, because
   // they only exist inside an order.
   const [creating, setCreating] = useState<string | null>(null)
+  // The three tables whose edit is a form rather than a grid of cells.
+  const [editingRow, setEditingRow] = useState<Row | null>(null)
   const [deleting, setDeleting] = useState<Row | null>(null)
   const [busy, setBusy] = useState(false)
   const [sheetError, setSheetError] = useState('')
 
   function doneCreating() {
     setCreating(null)
+    setVersion((current) => current + 1)
+  }
+
+  function doneEditingRow() {
+    setEditingRow(null)
     setVersion((current) => current + 1)
   }
 
@@ -389,7 +399,11 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                               onToggle={() => setExpanded(expanded === id ? '' : id)}
                               onEdit={() => {
                                 setSheetError('')
-                                setEditing(row)
+                                if (editFormFor(table)) {
+                                  setEditingRow(row)
+                                } else {
+                                  setEditing(row)
+                                }
                               }}
                               onDelete={() => setDeleting(row)}
                             />
@@ -426,7 +440,11 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                   rows={rows}
                   onEdit={(row) => {
                     setSheetError('')
-                    setEditing(row)
+                    if (editFormFor(table)) {
+                      setEditingRow(row)
+                    } else {
+                      setEditing(row)
+                    }
                   }}
                   onDelete={(row) => setDeleting(row)}
                 />
@@ -521,6 +539,37 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
           error={sheetError}
           onSubmit={saveEdit}
           onClose={() => setEditing(null)}
+        />
+      ) : null}
+
+      {editingRow && table === 'companies' ? (
+        <EditCompanySheet
+          companyKey={editingRow.company_key ?? ''}
+          name={editingRow.name ?? ''}
+          isActive={(editingRow.is_active ?? 'true') === 'true'}
+          onClose={() => setEditingRow(null)}
+          onDone={() => doneEditingRow()}
+        />
+      ) : null}
+      {editingRow && table === 'users' ? (
+        <EditUserSheet
+          id={editingRow.id ?? ''}
+          companyKey={editingRow.company_key ?? ''}
+          fullName={editingRow.full_name ?? ''}
+          username={editingRow.username ?? ''}
+          role={(editingRow.role === 'admin' ? 'admin' : 'user')}
+          isActive={(editingRow.is_active ?? 'true') === 'true'}
+          onClose={() => setEditingRow(null)}
+          onDone={() => doneEditingRow()}
+        />
+      ) : null}
+      {editingRow && table === 'superadmins' ? (
+        <EditSuperadminSheet
+          id={editingRow.id ?? ''}
+          username={editingRow.username ?? ''}
+          isActive={(editingRow.is_active ?? 'true') === 'true'}
+          onClose={() => setEditingRow(null)}
+          onDone={() => doneEditingRow()}
         />
       ) : null}
 
@@ -889,4 +938,10 @@ function createFormFor(table: string): { label: string } | null {
 // add one on its own.
 function canAddRaw(table: string): boolean {
   return table !== 'order_items' && table !== 'order_users'
+}
+
+// Companies, users and platform accounts are edited in a form; every other
+// table keeps the cell grid.
+function editFormFor(table: string): boolean {
+  return table === 'companies' || table === 'users' || table === 'superadmins'
 }

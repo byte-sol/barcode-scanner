@@ -365,3 +365,75 @@ func (s *Server) handleSuperadminCreateOrder(w http.ResponseWriter, r *http.Requ
 		Totals:    totals,
 	})
 }
+
+type superadminUpdateUserRequest struct {
+	FullName *string `json:"fullName"`
+	Username *string `json:"username"`
+	Role     *string `json:"role"`
+	IsActive *bool   `json:"isActive"`
+}
+
+// handleSuperadminUpdateUser changes a user in any company. The company admin
+// route cannot do this for the console, because a platform account is refused
+// there.
+func (s *Server) handleSuperadminUpdateUser(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireSuperadmin(w, r); !ok {
+		return
+	}
+	var req superadminUpdateUserRequest
+	if err := decode(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
+		return
+	}
+	var fullName, username *string
+	if req.FullName != nil {
+		trimmed := strings.TrimSpace(*req.FullName)
+		if trimmed == "" {
+			writeError(w, http.StatusBadRequest, "INVALID_USER", "fullName is required")
+			return
+		}
+		fullName = &trimmed
+	}
+	if req.Username != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*req.Username))
+		if !validUsername(trimmed) {
+			writeError(w, http.StatusBadRequest, "INVALID_USER", "username must be 3 to 32 characters of a-z, 0-9, dot, dash or underscore")
+			return
+		}
+		username = &trimmed
+	}
+	if req.Role != nil && *req.Role != "admin" && *req.Role != "user" {
+		writeError(w, http.StatusBadRequest, "INVALID_USER", "role must be admin or user")
+		return
+	}
+	tag, err := s.DB.Pool.Exec(r.Context(),
+		`UPDATE users SET full_name = COALESCE($2::text, full_name),
+		        username = COALESCE($3::text, username),
+		        role = COALESCE($4::text, role),
+		        is_active = COALESCE($5::boolean, is_active), updated_at = now()
+		  WHERE id = $1`, r.PathValue("id"), fullName, username, req.Role, req.IsActive)
+	if db.IsUnique(err) {
+		writeError(w, http.StatusConflict, "USERNAME_TAKEN", "that username is already taken")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not update the user")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "user not found")
+		return
+	}
+	var id, key, name, uname, role string
+	var active bool
+	if err := s.DB.Pool.QueryRow(r.Context(),
+		`SELECT id, company_key, full_name, username, role, is_active FROM users WHERE id = $1`,
+		r.PathValue("id")).Scan(&id, &key, &name, &uname, &role, &active); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not read the user")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": map[string]any{
+		"id": id, "companyKey": key, "fullName": name, "username": uname,
+		"role": role, "isActive": active,
+	}})
+}

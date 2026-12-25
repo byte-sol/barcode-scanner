@@ -266,6 +266,16 @@ export const api = {
     password: string
     role: 'admin' | 'user'
   }) => request<{ user: { id: string; username: string } }>('POST', '/api/superadmin/users', payload),
+  consoleUpdateUser: (id: string, changes: { fullName?: string; username?: string; role?: 'admin' | 'user'; isActive?: boolean }) =>
+    request<{ user: { id: string; username: string } }>('PATCH', `/api/superadmin/users/${id}`, changes),
+  updateCompany: (key: string, changes: { name?: string; isActive?: boolean }) =>
+    request<{ company: { companyKey: string; name: string } }>(
+      'PATCH',
+      `/api/superadmin/companies/${encodeURIComponent(key)}`,
+      changes,
+    ),
+  consoleUpdateSuperadmin: (id: string, changes: { username?: string; isActive?: boolean }) =>
+    request<{ superadmin: { id: string; username: string } }>('PATCH', `/api/superadmin/superadmins/${id}`, changes),
   consoleResetUserPassword: (id: string, newPassword: string) =>
     request<void>('POST', `/api/superadmin/users/${id}/reset-password`, { newPassword }),
   consoleCreateSuperadmin: (payload: { username: string; password: string }) =>

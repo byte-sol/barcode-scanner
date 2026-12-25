@@ -258,6 +258,8 @@ func TestSuperadminAccountRoutes(t *testing.T) {
 	}{
 		{http.MethodPost, "/api/superadmin/users", map[string]any{
 			"companyKey": "SHOP000001", "fullName": "A", "username": "nobody1", "password": "x", "role": "user"}},
+		{http.MethodPatch, "/api/superadmin/users/00000000-0000-0000-0000-000000000000",
+			map[string]any{"isActive": false}},
 		{http.MethodPost, "/api/superadmin/users/00000000-0000-0000-0000-000000000000/reset-password",
 			map[string]any{"newPassword": "x"}},
 		{http.MethodPost, "/api/superadmin/superadmins", map[string]any{"username": "nobody2", "password": "x"}},
@@ -309,6 +311,12 @@ func TestSuperadminAccountRoutes(t *testing.T) {
 	if status, body := call(t, http.MethodPost, "/api/auth/login", "", map[string]any{
 		"username": "meena", "password": "x"}); status != http.StatusUnauthorized {
 		t.Fatalf("the old password still signs in: %d %v", status, body)
+	}
+
+	// A superadmin can change a user in any company.
+	if status, body := call(t, http.MethodPatch, "/api/superadmin/users/"+userID, owner,
+		map[string]any{"fullName": "Meena Sharma Devi", "isActive": true}); status != http.StatusOK {
+		t.Fatalf("update user: %d %v", status, body)
 	}
 
 	// A platform account created through the console can sign in too.

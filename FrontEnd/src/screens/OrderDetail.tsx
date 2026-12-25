@@ -115,11 +115,13 @@ export function OrderDetail({
                     {order.customer.phone}
                   </a>
                 </div>
-                {/* Who the order is for is not part of the bill, so it stays
-                    editable even after the bill was written. */}
-                <GhostButton className="shrink-0" onClick={() => onEditCustomer(order)}>
-                  Edit customer
-                </GhostButton>
+                {/* A bill freezes the order, customer details included, so the
+                    edit is only offered while the order is still pending. */}
+                {order.bill.status === 'pending' ? (
+                  <GhostButton className="shrink-0" onClick={() => onEditCustomer(order)}>
+                    Edit customer
+                  </GhostButton>
+                ) : null}
               </div>
               <div className="mt-2 max-w-[34ch] space-y-0.5 text-meta leading-relaxed text-muted">
                 {addressLines(order.customer).map((line, index) => (

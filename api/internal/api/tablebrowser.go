@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/byte-sol/barcode-scanner/api/internal/db"
 )
 
@@ -27,6 +29,21 @@ type columnInfo struct {
 	Type     string `json:"type"`
 	Nullable bool   `json:"nullable"`
 	Editable bool   `json:"editable"`
+	// Generated columns are filled by the server: a default, a trigger or the
+	// counter. They are hidden from the add form and never typed by hand.
+	Generated bool `json:"generated"`
+}
+
+// generatedColumns are the columns the server owns on every table. order_number
+// is here because the order endpoint takes it from the company's counter; the
+// table browser allocates it the same way when a new order does not name one.
+var generatedColumns = map[string]bool{
+	"id":            true,
+	"created_at":    true,
+	"updated_at":    true,
+	"token_version": true,
+	"last_login_at": true,
+	"order_number":  true,
 }
 
 type tableInfo struct {
@@ -95,8 +112,15 @@ func loadTableInfo(ctx context.Context, d *db.DB) ([]tableInfo, error) {
 
 		// Primary key columns name a row, they are not editable, and a password
 		// hash is never typed by hand: passwords go through the admin endpoints.
+		// The generated columns are marked the same way, so an update cannot type
+		// over a timestamp or a counter-owned number.
 		for i := range info.Columns {
-			if info.Columns[i].Name == "password_hash" || contains(info.PrimaryKey, info.Columns[i].Name) {
+			name := info.Columns[i].Name
+			if generatedColumns[name] {
+				info.Columns[i].Generated = true
+				info.Columns[i].Editable = false
+			}
+			if name == "password_hash" || contains(info.PrimaryKey, name) {
 				info.Columns[i].Editable = false
 			}
 		}
@@ -423,6 +447,13 @@ func (s *Server) handleInsertRow(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "COLUMN_READ_ONLY", column.Name+" cannot be set here")
 			return
 		}
+		// A generated column is the server's: an id, a timestamp, a token
+		// version. A value sent for one is refused rather than quietly ignored,
+		// so nobody believes they set it. order_number is the exception below.
+		if column.Generated && column.Name != "order_number" {
+			writeError(w, http.StatusBadRequest, "COLUMN_READ_ONLY", column.Name+" is set by the server")
+			return
+		}
 		value, err := cellValue(raw)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_VALUE", "value for "+name+" is not a string, number, boolean or null")
@@ -433,23 +464,88 @@ func (s *Server) handleInsertRow(w http.ResponseWriter, r *http.Request) {
 		placeholders = append(placeholders, "$"+strconv.Itoa(len(args))+"::"+column.Type)
 	}
 
-	sql := fmt.Sprintf(`INSERT INTO %s DEFAULT VALUES RETURNING %s`, quoteIdent(table.Name), selectList(table))
-	if len(names) > 0 {
-		sql = fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s) RETURNING %s`,
-			quoteIdent(table.Name), strings.Join(names, ", "), strings.Join(placeholders, ", "), selectList(table))
+	// An order without a number takes the next one from its company's counter,
+	// inside this transaction, exactly as the order endpoint does: a failed
+	// insert never burns a number and the counter never drifts. A number the
+	// caller does send is kept, and the unique index refuses a duplicate.
+	allocateNumber := false
+	if table.Name == "orders" && !namesContain(names, "order_number") {
+		companyKey := ""
+		if raw, ok := req.Values["company_key"]; ok {
+			if value, err := cellValue(raw); err == nil && value != nil {
+				companyKey = *value
+			}
+		}
+		if strings.TrimSpace(companyKey) == "" {
+			writeError(w, http.StatusBadRequest, "INVALID_VALUE", "company_key is required to number an order")
+			return
+		}
+		allocateNumber = true
 	}
-	rows, err := s.DB.Pool.Query(r.Context(), sql, args...)
+
+	var record map[string]any
+	err := s.DB.WithTx(r.Context(), func(tx pgx.Tx) error {
+		if allocateNumber {
+			var number int64
+			if err := tx.QueryRow(r.Context(),
+				`INSERT INTO counters (company_key, kind, last_value) VALUES ($1, 'order', 1)
+				 ON CONFLICT (company_key, kind)
+				 DO UPDATE SET last_value = counters.last_value + 1, updated_at = now()
+				 RETURNING last_value`,
+				args[namesIndex(names, "company_key")]).Scan(&number); err != nil {
+				return err
+			}
+			names = append(names, quoteIdent("order_number"))
+			args = append(args, number)
+			placeholders = append(placeholders, "$"+strconv.Itoa(len(args))+"::bigint")
+		}
+
+		sql := fmt.Sprintf(`INSERT INTO %s DEFAULT VALUES RETURNING %s`, quoteIdent(table.Name), selectList(table))
+		if len(names) > 0 {
+			sql = fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s) RETURNING %s`,
+				quoteIdent(table.Name), strings.Join(names, ", "), strings.Join(placeholders, ", "), selectList(table))
+		}
+		rows, err := tx.Query(r.Context(), sql, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		records, err := readRows(rows, table)
+		if err != nil {
+			return err
+		}
+		if len(records) == 0 {
+			return fmt.Errorf("the new row could not be read back")
+		}
+		record = records[0]
+		return nil
+	})
 	if err != nil {
 		writeConstraintError(w, err)
 		return
 	}
-	defer rows.Close()
-	records, err := readRows(rows, table)
-	if err != nil || len(records) == 0 {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not read the new row")
-		return
+	writeJSON(w, http.StatusCreated, map[string]any{"row": record})
+}
+
+// namesContain reports whether a column is already in the insert, so the order
+// number is only allocated when the caller did not name one.
+func namesContain(names []string, column string) bool {
+	for _, name := range names {
+		if name == quoteIdent(column) {
+			return true
+		}
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"row": records[0]})
+	return false
+}
+
+// namesIndex returns the position of a column in the insert's arguments.
+func namesIndex(names []string, column string) int {
+	for i, name := range names {
+		if name == quoteIdent(column) {
+			return i
+		}
+	}
+	return -1
 }
 
 type updateRowRequest struct {
@@ -498,9 +594,9 @@ func (s *Server) handleUpdateRow(w http.ResponseWriter, r *http.Request) {
 		sets = append(sets, quoteIdent(column.Name)+" = $"+strconv.Itoa(len(args))+"::"+column.Type)
 	}
 	// The API owns updated_at everywhere else, so the browser does not have to
-	// remember it.
-	if updated, ok := table.column("updated_at"); ok {
-		if _, changed := req.Changes["updated_at"]; !changed && updated.Editable {
+	// remember it. It is a generated column now, so this is the only way it moves.
+	if _, ok := table.column("updated_at"); ok {
+		if _, changed := req.Changes["updated_at"]; !changed {
 			sets = append(sets, quoteIdent("updated_at")+" = now()")
 		}
 	}

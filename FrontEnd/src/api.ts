@@ -97,6 +97,9 @@ export interface ColumnInfo {
   type: string
   nullable: boolean
   editable: boolean
+  // Set by the server: an id, a timestamp, the order number from the counter.
+  // Hidden from the add form and never typed by hand.
+  generated: boolean
 }
 
 export interface TableInfo {
@@ -249,6 +252,31 @@ export const api = {
   resetPassword: (id: string, newPassword: string) =>
     request<void>('POST', `/api/admin/users/${id}/reset-password`, { newPassword }),
 
+  // The console's own forms. Each one replaces typing a row by hand: the server
+  // makes the ids, the timestamps and the order number.
+  createCompany: (payload: {
+    companyKey: string
+    name: string
+    admin: { fullName: string; username: string; password: string }
+  }) => request<{ company: { companyKey: string; name: string } }>('POST', '/api/superadmin/companies', payload),
+  consoleCreateUser: (payload: {
+    companyKey: string
+    fullName: string
+    username: string
+    password: string
+    role: 'admin' | 'user'
+  }) => request<{ user: { id: string; username: string } }>('POST', '/api/superadmin/users', payload),
+  consoleResetUserPassword: (id: string, newPassword: string) =>
+    request<void>('POST', `/api/superadmin/users/${id}/reset-password`, { newPassword }),
+  consoleCreateSuperadmin: (payload: { username: string; password: string }) =>
+    request<{ superadmin: { id: string; username: string } }>('POST', '/api/superadmin/superadmins', payload),
+  consoleResetSuperadminPassword: (id: string, newPassword: string) =>
+    request<void>('POST', `/api/superadmin/superadmins/${id}/reset-password`, { newPassword }),
+  consoleCreateOrder: (payload: {
+    companyKey: string
+    customer: Customer
+    items: { barcode: string; quantity: string; rate: string }[]
+  }) => request<{ id: string; orderNumber: number }>('POST', '/api/superadmin/orders', payload),
   tables: () => request<{ tables: TableInfo[] }>('GET', '/api/superadmin/tables'),
 
   // filters is already a query string, built by the filter bar: f.<column>=...

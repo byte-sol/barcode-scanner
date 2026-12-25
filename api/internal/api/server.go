@@ -88,6 +88,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/superadmin/tables/{table}", s.authed(s.handleUpdateRow))
 	mux.HandleFunc("DELETE /api/superadmin/tables/{table}", s.authed(s.handleDeleteRow))
 
+	// The console's account routes: a platform account can make and repair
+	// accounts in any company, and make and repair other platform accounts.
+	mux.HandleFunc("POST /api/superadmin/users", s.authed(s.handleSuperadminCreateUser))
+	mux.HandleFunc("POST /api/superadmin/users/{id}/reset-password", s.authed(s.handleSuperadminResetUserPassword))
+	mux.HandleFunc("POST /api/superadmin/superadmins", s.authed(s.handleSuperadminCreateSuperadmin))
+	mux.HandleFunc("PATCH /api/superadmin/superadmins/{id}", s.authed(s.handleSuperadminUpdate))
+	mux.HandleFunc("POST /api/superadmin/superadmins/{id}/reset-password", s.authed(s.handleSuperadminResetSuperadminPassword))
+	mux.HandleFunc("POST /api/superadmin/orders", s.authed(s.handleSuperadminCreateOrder))
+
 	return s.recoverPanic(s.cors(s.logRequests(mux)))
 }
 

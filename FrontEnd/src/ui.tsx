@@ -1,6 +1,6 @@
 // The handful of pieces every screen shares. They are plain components with no
 // props beyond the obvious, so a screen reads like the thing it draws.
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -191,6 +191,41 @@ export function TextInput({
         big ? 'num text-[1.125rem]' : 'text-[0.9375rem]'
       } ${className}`}
     />
+  )
+}
+
+// A password field with its own eye. The value is masked until somebody asks to
+// see it, and the button belongs to this field only: two password fields on one
+// screen are revealed one at a time. Nothing about validation changes here.
+export function PasswordInput({
+  className = '',
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { big?: boolean; ref?: Ref<HTMLInputElement> }) {
+  const [shown, setShown] = useState(false)
+  return (
+    <span className="relative block">
+      <TextInput {...props} type={shown ? 'text' : 'password'} className={`pr-12 ${className}`} />
+      <button
+        type="button"
+        onClick={() => setShown((value) => !value)}
+        aria-label={shown ? 'Hide password' : 'Show password'}
+        aria-pressed={shown}
+        title={shown ? 'Hide password' : 'Show password'}
+        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-muted focus-visible:text-ink focus-visible:outline-none"
+      >
+        {shown ? (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M3 3l18 18" strokeLinecap="round" />
+            <path d="M10.6 6.3A9.9 9.9 0 0 1 12 6.2c5 0 8.5 4 9.5 5.8-.4.7-1.2 1.8-2.4 2.8M6.3 8.1C4.6 9.2 3.5 10.8 2.5 12c1 1.8 4.5 5.8 9.5 5.8 1.3 0 2.5-.3 3.6-.7" strokeLinecap="round" />
+          </svg>
+        ) : (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M2.5 12c1-1.8 4.5-5.8 9.5-5.8s8.5 4 9.5 5.8c-1 1.8-4.5 5.8-9.5 5.8S3.5 13.8 2.5 12Z" />
+            <circle cx="12" cy="12" r="2.8" />
+          </svg>
+        )}
+      </button>
+    </span>
   )
 }
 

@@ -3,6 +3,13 @@ import { api, errorMessage } from '../api'
 import type { ColumnInfo, Row, TableInfo } from '../api'
 import { TableGrid } from '../components/TableGrid'
 import {
+  CreateCompanySheet,
+  CreateCounterSheet,
+  CreateOrderSheet,
+  CreateSuperadminSheet,
+  CreateUserSheet,
+} from './ConsoleForms'
+import {
   Confirm,
   ErrorNote,
   Field,
@@ -47,9 +54,18 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
   const [expanded, setExpanded] = useState('')
   const [editing, setEditing] = useState<Row | null>(null)
   const [inserting, setInserting] = useState(false)
+  // Which table's own form is open. A table with a real flow behind it gets a
+  // form instead of a blank row; order_items and order_users have none, because
+  // they only exist inside an order.
+  const [creating, setCreating] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<Row | null>(null)
   const [busy, setBusy] = useState(false)
   const [sheetError, setSheetError] = useState('')
+
+  function doneCreating() {
+    setCreating(null)
+    setVersion((current) => current + 1)
+  }
 
   const filterQuery = filterParams(applied)
   const key = `${table}|${query}|${filterQuery}|${version}`
@@ -321,12 +337,16 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             type="button"
             onClick={() => {
               setSheetError('')
-              setInserting(true)
+              if (info && createFormFor(info.name)) {
+                setCreating(info.name)
+              } else {
+                setInserting(true)
+              }
             }}
-            disabled={!info}
+            disabled={!info || (info ? !createFormFor(info.name) && !canAddRaw(info.name) : true)}
             className="h-12 shrink-0 rounded-md bg-accent px-4 text-meta font-semibold text-surface active:bg-ink disabled:bg-line disabled:text-muted"
           >
-            Add row
+            {info && createFormFor(info.name) ? createFormFor(info.name)!.label : 'Add row'}
           </button>
         </header>
 
@@ -441,11 +461,15 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             <PrimaryButton
               onClick={() => {
                 setSheetError('')
-                setInserting(true)
+                if (info && createFormFor(info.name)) {
+                  setCreating(info.name)
+                } else {
+                  setInserting(true)
+                }
               }}
-              disabled={!info}
+              disabled={!info || (info ? !createFormFor(info.name) && !canAddRaw(info.name) : true)}
             >
-              Add row
+              {info && createFormFor(info.name) ? createFormFor(info.name)!.label : 'Add row'}
             </PrimaryButton>
           </FooterBar>
         </div>
@@ -500,11 +524,27 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
         />
       ) : null}
 
+      {creating === 'companies' ? (
+        <CreateCompanySheet onClose={() => setCreating(null)} onDone={() => doneCreating()} />
+      ) : null}
+      {creating === 'users' ? (
+        <CreateUserSheet onClose={() => setCreating(null)} onDone={() => doneCreating()} />
+      ) : null}
+      {creating === 'superadmins' ? (
+        <CreateSuperadminSheet onClose={() => setCreating(null)} onDone={() => doneCreating()} />
+      ) : null}
+      {creating === 'counters' ? (
+        <CreateCounterSheet onClose={() => setCreating(null)} onDone={() => doneCreating()} />
+      ) : null}
+      {creating === 'orders' ? (
+        <CreateOrderSheet onClose={() => setCreating(null)} onDone={() => doneCreating()} />
+      ) : null}
+
       {info && inserting ? (
         <RowForm
           key="insert"
           title={`New row in ${info.name}`}
-          columns={info.columns.filter((column) => column.name !== 'password_hash')}
+          columns={info.columns.filter((column) => column.name !== 'password_hash' && !column.generated)}
           initial={{}}
           hint="Leave a field empty to let the database use its default."
           submitLabel={busy ? 'Adding…' : 'Add row'}
@@ -824,4 +864,29 @@ function RowForm({
       </div>
     </Sheet>
   )
+}
+
+// A table with a real flow behind it gets its own form, so nobody types an id, a
+// timestamp or an order number by hand.
+function createFormFor(table: string): { label: string } | null {
+  switch (table) {
+    case 'companies':
+      return { label: 'New company' }
+    case 'users':
+      return { label: 'New user' }
+    case 'superadmins':
+      return { label: 'New account' }
+    case 'counters':
+      return { label: 'New counter' }
+    case 'orders':
+      return { label: 'New order' }
+    default:
+      return null
+  }
+}
+
+// order_items and order_users only exist inside an order, so there is no way to
+// add one on its own.
+function canAddRaw(table: string): boolean {
+  return table !== 'order_items' && table !== 'order_users'
 }

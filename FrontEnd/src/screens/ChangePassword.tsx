@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorMessage } from '../api'
-import { ErrorNote, Field, FooterBar, Page, PrimaryButton, TextInput, TopBar } from '../ui'
+import { ErrorNote, Field, FooterBar, Page, PasswordInput, PrimaryButton, TopBar } from '../ui'
 
 // Changing your own password. The current one proves it is you; the new one is
 // typed twice so a slip cannot lock you out of your own account. The answer
@@ -46,9 +46,8 @@ export function ChangePassword({
       <form onSubmit={submit} className="flex flex-1 flex-col">
         <main className="flex-1 space-y-5 px-4 pt-5 pb-32">
           <Field label="Current password" required>
-            <TextInput
-              type="password"
-              value={current}
+            <PasswordInput
+                            value={current}
               onChange={(event) => setCurrent(event.target.value)}
               autoComplete="current-password"
               placeholder="The password you sign in with"
@@ -56,9 +55,8 @@ export function ChangePassword({
           </Field>
 
           <Field label="New password" required>
-            <TextInput
-              type="password"
-              value={next}
+            <PasswordInput
+                            value={next}
               onChange={(event) => setNext(event.target.value)}
               autoComplete="new-password"
             />
@@ -69,9 +67,8 @@ export function ChangePassword({
             required
             error={mismatch ? 'The two passwords are different.' : undefined}
           >
-            <TextInput
-              type="password"
-              value={again}
+            <PasswordInput
+                            value={again}
               onChange={(event) => setAgain(event.target.value)}
               autoComplete="new-password"
             />

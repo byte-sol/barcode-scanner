@@ -8,6 +8,7 @@ import {
   ErrorNote,
   Field,
   FooterBar,
+  PasswordInput,
   GhostButton,
   Loading,
   Page,
@@ -211,10 +212,10 @@ function NewUserSheet({ onClose, onCreated }: { onClose: () => void; onCreated: 
           />
         </Field>
         <Field label="Password" hint="Tell them the password yourself.">
-          <TextInput value={password} onChange={(event) => setPassword(event.target.value)} autoCapitalize="none" />
+          <PasswordInput value={password} onChange={(event) => setPassword(event.target.value)} autoCapitalize="none" />
         </Field>
         <Field label="Password again" error={mismatch ? 'The two passwords are different.' : undefined}>
-          <TextInput value={again} onChange={(event) => setAgain(event.target.value)} autoCapitalize="none" />
+          <PasswordInput value={again} onChange={(event) => setAgain(event.target.value)} autoCapitalize="none" />
         </Field>
         <div>
           <p className="mb-1.5 text-label font-medium text-muted">Role</p>
@@ -274,7 +275,7 @@ function ResetSheet({ user, onClose, onDone }: { user: AdminUser; onClose: () =>
     >
       <div className="space-y-4">
         <Field label="New password" hint="They are signed out everywhere as soon as you save.">
-          <TextInput
+          <PasswordInput
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             autoCapitalize="none"

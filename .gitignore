@@ -46,3 +46,5 @@ Thumbs.db
 *.bak
 *.swp
 *~
+# The frontend builds with pnpm; a stray npm lockfile would flip the package manager.
+package-lock.json

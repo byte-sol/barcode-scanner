@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { api, errorMessage, setToken } from '../api'
 import { saveSession } from '../session'
 import type { Session } from '../session'
-import { ErrorNote, Field, Page, PrimaryButton, TextInput } from '../ui'
+import { ErrorNote, Field, Page, PasswordInput, PrimaryButton, TextInput } from '../ui'
 
 export function Login({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const [username, setUsername] = useState('')
@@ -56,9 +56,8 @@ export function Login({ onSignedIn }: { onSignedIn: (session: Session) => void }
               />
             </Field>
             <Field label="Password">
-              <TextInput
-                type="password"
-                value={password}
+              <PasswordInput
+                                value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 autoComplete="current-password"
                 placeholder="password"

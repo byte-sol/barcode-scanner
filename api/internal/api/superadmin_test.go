@@ -1,7 +1,11 @@
 package api
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -173,6 +177,249 @@ func TestCompanyKeyKeepsItsCase(t *testing.T) {
 	}
 	if company, _ := body["company"].(map[string]any); company["companyKey"] != "sharma" {
 		t.Fatalf("the PATCH answered with a different key: %v", body)
+	}
+}
+
+// The console can take an order for any company. The number comes from the
+// counter, the lines land with it, and the route keeps the superadmin guard.
+func TestSuperadminCreatesAnOrder(t *testing.T) {
+	reset(t)
+	createSuperadmin(t, "owner", "password123")
+	owner := login(t, "owner", "password123")
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "admin")
+	shopAdmin := login(t, "ravi", "password123")
+
+	body := orderBody(uuid("console1"), "890")
+	body["companyKey"] = "SHOP000001"
+
+	if status, _ := call(t, http.MethodPost, "/api/superadmin/orders", "", body); status != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", status)
+	}
+	if status, _ := call(t, http.MethodPost, "/api/superadmin/orders", shopAdmin, body); status != http.StatusForbidden {
+		t.Fatalf("a shop admin: %d", status)
+	}
+
+	status, answer := call(t, http.MethodPost, "/api/superadmin/orders", owner, body)
+	if status != http.StatusCreated {
+		t.Fatalf("console order: %d %v", status, answer)
+	}
+	if answer["orderNumber"] != float64(1) {
+		t.Fatalf("the first console order did not take number 1: %v", answer)
+	}
+	orderID, _ := answer["id"].(string)
+	var items int
+	if err := testDatabase.Pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM order_items WHERE order_id = $1`, orderID).Scan(&items); err != nil {
+		t.Fatalf("items: %v", err)
+	}
+	if items != 1 {
+		t.Fatalf("the order has %d lines, wanted 1", items)
+	}
+	var last int64
+	if err := testDatabase.Pool.QueryRow(context.Background(),
+		`SELECT last_value FROM counters WHERE company_key = 'SHOP000001' AND kind = 'order'`).Scan(&last); err != nil {
+		t.Fatalf("counter: %v", err)
+	}
+	if last != 1 {
+		t.Fatalf("the counter is at %d after one console order", last)
+	}
+	if status, answer := call(t, http.MethodPost, "/api/orders", shopAdmin, orderBody(uuid("console2"), "891")); status != http.StatusCreated {
+		t.Fatalf("the shop's own order: %d %v", status, answer)
+	} else if answer["orderNumber"] != float64(2) {
+		t.Fatalf("the shop's order after a console one: %v", answer)
+	}
+
+	missing := orderBody(uuid("console3"), "890")
+	missing["companyKey"] = "NOSUCHSHOP"
+	if status, answer := call(t, http.MethodPost, "/api/superadmin/orders", owner, missing); status != http.StatusNotFound {
+		t.Fatalf("unknown company: %d %v", status, answer)
+	}
+	empty := map[string]any{"companyKey": "SHOP000001", "customer": map[string]any{"name": "A", "phone": "98765 43210"}, "items": []any{}}
+	if status, answer := call(t, http.MethodPost, "/api/superadmin/orders", owner, empty); status != http.StatusBadRequest {
+		t.Fatalf("an order with no lines: %d %v", status, answer)
+	}
+}
+
+// The console's account routes: superadmin only, passwords hashed and never
+// echoed, and a created account can actually sign in.
+func TestSuperadminAccountRoutes(t *testing.T) {
+	reset(t)
+	createSuperadmin(t, "owner", "password123")
+	owner := login(t, "owner", "password123")
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "admin")
+	shopAdmin := login(t, "ravi", "password123")
+
+	// Every route keeps the guard: no token is 401, a shop admin is 403.
+	guarded := []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{http.MethodPost, "/api/superadmin/users", map[string]any{
+			"companyKey": "SHOP000001", "fullName": "A", "username": "nobody1", "password": "x", "role": "user"}},
+		{http.MethodPost, "/api/superadmin/users/00000000-0000-0000-0000-000000000000/reset-password",
+			map[string]any{"newPassword": "x"}},
+		{http.MethodPost, "/api/superadmin/superadmins", map[string]any{"username": "nobody2", "password": "x"}},
+		{http.MethodPatch, "/api/superadmin/superadmins/00000000-0000-0000-0000-000000000000",
+			map[string]any{"isActive": false}},
+		{http.MethodPost, "/api/superadmin/superadmins/00000000-0000-0000-0000-000000000000/reset-password",
+			map[string]any{"newPassword": "x"}},
+	}
+	for _, route := range guarded {
+		if status, body := call(t, route.method, route.path, "", route.body); status != http.StatusUnauthorized {
+			t.Fatalf("%s %s without a token: %d %v", route.method, route.path, status, body)
+		}
+		if status, body := call(t, route.method, route.path, shopAdmin, route.body); status != http.StatusForbidden {
+			t.Fatalf("%s %s as a shop admin: %d %v", route.method, route.path, status, body)
+		}
+	}
+
+	// A user created through the console: 201, no password in the answer, and
+	// the password it was given signs in.
+	status, body := call(t, http.MethodPost, "/api/superadmin/users", owner, map[string]any{
+		"companyKey": "SHOP000001", "fullName": "Meena Sharma", "username": "meena", "password": "x", "role": "user",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create user: %d %v", status, body)
+	}
+	if strings.Contains(fmt.Sprint(body), "password") {
+		t.Fatalf("the answer carries a password: %v", body)
+	}
+	user, _ := body["user"].(map[string]any)
+	userID, _ := user["id"].(string)
+	login(t, "meena", "x")
+
+	// What is stored is a hash, not what was typed.
+	var stored string
+	if err := testDatabase.Pool.QueryRow(context.Background(),
+		`SELECT password_hash FROM users WHERE username = 'meena'`).Scan(&stored); err != nil {
+		t.Fatalf("read hash: %v", err)
+	}
+	if stored == "x" || !strings.HasPrefix(stored, "$2") {
+		t.Fatalf("the password was not hashed: %q", stored)
+	}
+
+	// A reset changes what signs in, and the old password stops working.
+	if status, body := call(t, http.MethodPost, "/api/superadmin/users/"+userID+"/reset-password", owner,
+		map[string]any{"newPassword": "y"}); status != http.StatusNoContent {
+		t.Fatalf("reset: %d %v", status, body)
+	}
+	login(t, "meena", "y")
+	if status, body := call(t, http.MethodPost, "/api/auth/login", "", map[string]any{
+		"username": "meena", "password": "x"}); status != http.StatusUnauthorized {
+		t.Fatalf("the old password still signs in: %d %v", status, body)
+	}
+
+	// A platform account created through the console can sign in too.
+	status, body = call(t, http.MethodPost, "/api/superadmin/superadmins", owner,
+		map[string]any{"username": "second", "password": "z"})
+	if status != http.StatusCreated {
+		t.Fatalf("create superadmin: %d %v", status, body)
+	}
+	if strings.Contains(fmt.Sprint(body), "password") {
+		t.Fatalf("the answer carries a password: %v", body)
+	}
+	second, _ := body["superadmin"].(map[string]any)
+	secondID, _ := second["id"].(string)
+	secondToken := login(t, "second", "z")
+	if status, body := call(t, http.MethodGet, "/api/superadmin/companies", secondToken, nil); status != http.StatusOK {
+		t.Fatalf("the new platform account cannot use the console: %d %v", status, body)
+	}
+
+	// Renaming it and resetting its password both work.
+	if status, body := call(t, http.MethodPatch, "/api/superadmin/superadmins/"+secondID, owner,
+		map[string]any{"username": "third"}); status != http.StatusOK {
+		t.Fatalf("rename superadmin: %d %v", status, body)
+	}
+	if status, body := call(t, http.MethodPost, "/api/superadmin/superadmins/"+secondID+"/reset-password", owner,
+		map[string]any{"newPassword": "w"}); status != http.StatusNoContent {
+		t.Fatalf("reset superadmin password: %d %v", status, body)
+	}
+	login(t, "third", "w")
+}
+
+// The browser fills what the server owns. A new order without a number takes the
+// next one from its company's counter inside the same transaction, a supplied
+// number is kept, a duplicate is refused, and a generated column cannot be typed
+// in on insert or typed over on update.
+func TestTableBrowserFillsGeneratedColumns(t *testing.T) {
+	reset(t)
+	createSuperadmin(t, "owner", "password123")
+	owner := login(t, "owner", "password123")
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+
+	insertOrder := func(values map[string]any) (int, map[string]any) {
+		return call(t, http.MethodPost, "/api/superadmin/tables/orders", owner, map[string]any{"values": values})
+	}
+	order := func(seed string, extra map[string]any) map[string]any {
+		values := map[string]any{
+			"company_key": "SHOP000001", "client_ref": uuid(seed),
+			"customer_name": "Anita Sharma", "customer_phone": "98765 43210",
+		}
+		for key, value := range extra {
+			values[key] = value
+		}
+		return values
+	}
+
+	// No number given: the counter hands out 1, then 2.
+	for want := 1; want <= 2; want++ {
+		status, body := insertOrder(order("tborder"+strconv.Itoa(want), nil))
+		if status != http.StatusCreated {
+			t.Fatalf("insert order %d: %d %v", want, status, body)
+		}
+		row, _ := body["row"].(map[string]any)
+		if got := fmt.Sprint(row["order_number"]); got != strconv.Itoa(want) {
+			t.Fatalf("the browser gave order_number %s, wanted %d: %v", got, want, row)
+		}
+	}
+	var last int64
+	if err := testDatabase.Pool.QueryRow(context.Background(),
+		`SELECT last_value FROM counters WHERE company_key = 'SHOP000001' AND kind = 'order'`).Scan(&last); err != nil {
+		t.Fatalf("counter: %v", err)
+	}
+	if last != 2 {
+		t.Fatalf("the counter drifted to %d", last)
+	}
+
+	// A number the caller names is kept.
+	status, body := insertOrder(order("tborder41", map[string]any{"order_number": 41}))
+	if status != http.StatusCreated {
+		t.Fatalf("insert with a number: %d %v", status, body)
+	}
+	if row, _ := body["row"].(map[string]any); fmt.Sprint(row["order_number"]) != "41" {
+		t.Fatalf("the number was not kept: %v", body)
+	}
+
+	// The same number again is refused by the unique index.
+	status, body = insertOrder(order("tborder41b", map[string]any{"order_number": 41}))
+	if status != http.StatusConflict {
+		t.Fatalf("a duplicate order number: %d %v", status, body)
+	}
+
+	// A generated column is refused on insert, naming why.
+	status, body = insertOrder(order("tbgen", map[string]any{"created_at": "2020-01-01T00:00:00Z"}))
+	if status != http.StatusBadRequest || errorCode(body) != "COLUMN_READ_ONLY" {
+		t.Fatalf("created_at on insert: %d %v", status, body)
+	}
+
+	// And it cannot be typed over on update either.
+	status, body = call(t, http.MethodPatch, "/api/superadmin/tables/orders", owner, map[string]any{
+		"key":     map[string]any{"id": "00000000-0000-0000-0000-000000000000"},
+		"changes": map[string]any{"order_number": 99},
+	})
+	if status != http.StatusBadRequest || errorCode(body) != "COLUMN_READ_ONLY" {
+		t.Fatalf("order_number on update: %d %v", status, body)
+	}
+
+	// Adding a row to a table with no generated value still works.
+	status, body = call(t, http.MethodPost, "/api/superadmin/tables/companies", owner, map[string]any{
+		"values": map[string]any{"company_key": "SHOP000002", "name": "Verma Traders"},
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("insert company: %d %v", status, body)
 	}
 }
 

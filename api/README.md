@@ -222,3 +222,22 @@ that tag:
     docker rm -f pos-api && docker run -d --name pos-api --network pos-net \
       --restart unless-stopped -m 128m --env-file /opt/pos/api.env \
       -p 127.0.0.1:8099:8080 pos-api:<previous short sha>
+
+### Which one runs where
+
+`docker-compose.yml` at the repo root is the shape of the whole stack on a fresh
+machine: Postgres on a named volume and the API built from `api/Dockerfile`, both
+on a private network with only `127.0.0.1` ports published, reading
+`/opt/pos/postgres.env` and `/opt/pos/api.env`. It is not what runs on the live
+box.
+
+On the box the source of truth is `.github/workflows/deploy.yml`, which builds the
+image from the commit and swaps the container by hand:
+
+    docker build -t pos-api:<short sha> -f api/Dockerfile api/
+    docker rm -f pos-api
+    docker run -d --name pos-api --network pos-net --restart unless-stopped \
+      -m 128m --env-file /opt/pos/api.env -p 127.0.0.1:8099:8080 pos-api:<short sha>
+
+So: compose for a new machine, the workflow for this one. If the two ever
+disagree, the workflow is what is actually running.

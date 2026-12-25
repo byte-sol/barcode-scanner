@@ -1,68 +1,76 @@
-# /opt/pos/docker-compose.yml
-# One droplet, three containers: Caddy, the Go API, Postgres. The database has no
-# published port, so it is reachable only from this compose network.
+# The whole stack on one machine: Postgres with its data on a named volume, and
+# the API built from api/Dockerfile. Only loopback ports are published, so what
+# the outside world talks to is a reverse proxy on the host, not these ports.
+#
+# This file describes a fresh machine. On the live box the deploy workflow builds
+# the image and starts the container with docker run - api/README.md says which
+# one is the source of truth for which machine.
+#
+# Both services read their settings from the env files on the host, so no secret
+# is written here. They have to exist before the stack starts:
+#
+#   /opt/pos/postgres.env   POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD
+#   /opt/pos/api.env        DATABASE_URL, JWT_SECRET, BILL_TOKEN, ALLOWED_ORIGINS,
+#                           ADDR, MIGRATIONS_DIR, LOGIN_ATTEMPTS_PER_MINUTE
+
+name: pos
+
 services:
-  db:
-    image: postgres:17-alpine
+  postgres:
+    image: postgres:14-alpine
+    container_name: pos-postgres
     restart: unless-stopped
-    environment:
-      POSTGRES_DB: pos
-      POSTGRES_USER: pos
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    env_file:
+      - /opt/pos/postgres.env
+    # A small machine, so the database is tuned for one rather than the defaults.
     command:
       - postgres
-      - -c shared_buffers=128MB
-      - -c effective_cache_size=512MB
-      - -c work_mem=4MB
-      - -c maintenance_work_mem=64MB
-      - -c max_connections=20
-      - -c wal_buffers=4MB
-      - -c min_wal_size=256MB
-      - -c max_wal_size=1GB
-      - -c checkpoint_completion_target=0.9
-      - -c random_page_cost=1.1
-      - -c effective_io_concurrency=200
-      - -c max_parallel_workers_per_gather=0
-      - -c jit=off
-      - -c idle_in_transaction_session_timeout=30s
-      - -c log_min_duration_statement=500
-      - -c timezone=UTC
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=20
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - timezone=UTC
+      - -c
+      - idle_in_transaction_session_timeout=30s
     volumes:
-      - dbdata:/var/lib/postgresql/data
-    mem_limit: 640m
+      - pos-pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    mem_limit: 320m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pos -d pos"]
       interval: 10s
+      timeout: 5s
       retries: 5
+    networks:
+      - pos-net
 
   api:
-    build: ./api
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: pos-api
     restart: unless-stopped
-    environment:
-      DATABASE_URL: postgres://pos:${DB_PASSWORD}@db:5432/pos
-      JWT_SECRET: ${JWT_SECRET}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
-      MIGRATIONS_DIR: /app/migrations
-      BILL_TOKEN: ${BILL_TOKEN:-byte_solutions}
+    env_file:
+      - /opt/pos/api.env
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
-    mem_limit: 256m
-    expose:
-      - "8080"
-
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-    depends_on:
-      - api
+      - "127.0.0.1:8099:8080"
+    mem_limit: 128m
+    networks:
+      - pos-net
 
 volumes:
-  dbdata:
-  caddy_data:
+  pos-pgdata:
+
+networks:
+  pos-net:

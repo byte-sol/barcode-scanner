@@ -208,3 +208,17 @@ Small changes:
 
 Deploy files (`docker-compose.yml`, `Caddyfile`, `.env.example`) sit at the repo
 root and build this folder as the `api` service.
+
+## Deploying
+
+Every push to `main` runs `.github/workflows/deploy.yml`: it vets and builds the
+API first, then builds the image on the box and swaps the container. The image is
+named after the commit, and the job fails if the box does not answer
+`http://127.0.0.1:8099/health` with 200.
+
+The deploy prints the image it replaced. To roll back, run this on the box with
+that tag:
+
+    docker rm -f pos-api && docker run -d --name pos-api --network pos-net \
+      --restart unless-stopped -m 128m --env-file /opt/pos/api.env \
+      -p 127.0.0.1:8099:8080 pos-api:<previous short sha>

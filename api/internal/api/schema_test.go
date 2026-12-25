@@ -6,16 +6,17 @@ import (
 	"testing"
 )
 
-// The company key is the tenancy root. It is one to ten characters of A to Z and
-// 0 to 9, and the database refuses anything else.
-func TestCompanyKeyIsOneToTenUppercaseCharacters(t *testing.T) {
+// The company key is the tenancy root. It is one to ten characters of A to Z, a
+// to z and 0 to 9, stored exactly as typed, and the database refuses anything
+// else.
+func TestCompanyKeyIsOneToTenLettersAndDigits(t *testing.T) {
 	reset(t)
 	ctx := context.Background()
 
 	bad := map[string]string{
 		"":           "empty",
 		"   ":        "only spaces",
-		"shop000001": "lower case",
+		"SHOP 00001": "a space",
 		"SHOP00000!": "a symbol",
 	}
 	for key, why := range bad {
@@ -35,12 +36,26 @@ func TestCompanyKeyIsOneToTenUppercaseCharacters(t *testing.T) {
 		t.Fatal("an eleven-character key was accepted")
 	}
 
-	// One character and ten characters both fit the rule.
-	for _, key := range []string{"S", "SHOP000001"} {
+	// One character and ten characters both fit the rule, and so does lower case.
+	for _, key := range []string{"S", "SHOP000001", "sharma"} {
 		if _, err := testDatabase.Pool.Exec(ctx,
 			`INSERT INTO companies (company_key, name) VALUES ($1, 'Sharma Kirana')`, key); err != nil {
 			t.Fatalf("the key %q was refused: %v", key, err)
 		}
+	}
+
+	// Case is part of the key: "SHARMA" is a second shop, not the same one.
+	if _, err := testDatabase.Pool.Exec(ctx,
+		`INSERT INTO companies (company_key, name) VALUES ('SHARMA', 'Sharma Kirana')`); err != nil {
+		t.Fatalf("an upper case key beside its lower case twin: %v", err)
+	}
+	var count int
+	if err := testDatabase.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM companies WHERE company_key IN ('sharma', 'SHARMA')`).Scan(&count); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("the two spellings share one row: %d", count)
 	}
 }
 

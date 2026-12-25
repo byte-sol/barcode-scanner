@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -140,11 +141,12 @@ func TestUserChangesOwnPassword(t *testing.T) {
 		t.Fatalf("wrong current password: %d %v", status, body)
 	}
 
-	// Too short is refused, the same rule the admin's reset follows.
+	// Empty is refused; there is no other length rule. A one-character password
+	// is fine, and the same password again is still refused.
 	if status, body := call(t, http.MethodPost, "/api/auth/password", token, map[string]any{
-		"currentPassword": "password123", "newPassword": "short",
+		"currentPassword": "password123", "newPassword": "",
 	}); status != http.StatusBadRequest || errorCode(body) != "INVALID_PASSWORD" {
-		t.Fatalf("a short new password: %d %v", status, body)
+		t.Fatalf("an empty new password: %d %v", status, body)
 	}
 
 	// The same password again is refused, because nothing would change.
@@ -183,5 +185,91 @@ func TestUserChangesOwnPassword(t *testing.T) {
 		"username": "ravi", "password": "newpassword1",
 	}); status != http.StatusOK {
 		t.Fatalf("the new password does not sign in: %d %v", status, body)
+	}
+}
+
+// There is no minimum length. Any password is accepted as long as it is not
+// empty, and anything past 72 bytes is refused because bcrypt cannot hash it.
+func TestPasswordsHaveNoMinimumLength(t *testing.T) {
+	reset(t)
+	createSuperadmin(t, "owner", "password123")
+	owner := login(t, "owner", "password123")
+
+	// A one-character password on a new company's first admin.
+	status, body := call(t, http.MethodPost, "/api/superadmin/companies", owner, map[string]any{
+		"companyKey": "tiny",
+		"name":       "Tiny Shop",
+		"admin":      map[string]any{"fullName": "Tiny Admin", "username": "tiny", "password": "x"},
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("a one-character password for the first admin: %d %v", status, body)
+	}
+	adminToken := login(t, "tiny", "x")
+
+	// The admin adds a user with a one-character password, and that user signs in.
+	status, body = call(t, http.MethodPost, "/api/admin/users", adminToken, map[string]any{
+		"fullName": "Tiny User", "username": "tinyuser", "password": "y", "role": "user",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create user with a one-character password: %d %v", status, body)
+	}
+	user, _ := body["user"].(map[string]any)
+	userID, _ := user["id"].(string)
+	login(t, "tinyuser", "y")
+
+	// A reset to one character works too, and signs the old password out.
+	if status, body := call(t, http.MethodPost, "/api/admin/users/"+userID+"/reset-password", adminToken, map[string]any{
+		"newPassword": "z",
+	}); status != http.StatusNoContent {
+		t.Fatalf("reset to one character: %d %v", status, body)
+	}
+	userToken := login(t, "tinyuser", "z")
+
+	// So does changing your own password to one character.
+	if status, body := call(t, http.MethodPost, "/api/auth/password", userToken, map[string]any{
+		"currentPassword": "z", "newPassword": "q",
+	}); status != http.StatusOK {
+		t.Fatalf("change to one character: %d %v", status, body)
+	}
+	userToken = login(t, "tinyuser", "q")
+
+	// Empty is refused at all three doors.
+	empty := []struct {
+		what string
+		run  func() (int, map[string]any)
+	}{
+		{"create a user", func() (int, map[string]any) {
+			return call(t, http.MethodPost, "/api/admin/users", adminToken, map[string]any{
+				"fullName": "Nobody", "username": "nobody", "password": "", "role": "user"})
+		}},
+		{"reset a password", func() (int, map[string]any) {
+			return call(t, http.MethodPost, "/api/admin/users/"+userID+"/reset-password", adminToken, map[string]any{"newPassword": ""})
+		}},
+		{"change my own", func() (int, map[string]any) {
+			return call(t, http.MethodPost, "/api/auth/password", userToken, map[string]any{
+				"currentPassword": "q", "newPassword": ""})
+		}},
+	}
+	for _, door := range empty {
+		if status, body := door.run(); status != http.StatusBadRequest {
+			t.Fatalf("%s with an empty password: %d %v", door.what, status, body)
+		}
+	}
+
+	// 73 bytes is over bcrypt's limit and is refused, with a message that says so.
+	long := strings.Repeat("a", 73)
+	if status, body := call(t, http.MethodPost, "/api/admin/users", adminToken, map[string]any{
+		"fullName": "Long", "username": "longpass", "password": long, "role": "user",
+	}); status != http.StatusBadRequest {
+		t.Fatalf("a 73-byte password: %d %v", status, body)
+	} else if message, _ := body["error"].(map[string]any); message != nil {
+		if text, _ := message["message"].(string); !strings.Contains(text, "72") {
+			t.Fatalf("the 73-byte refusal does not name the limit: %v", body)
+		}
+	}
+	if status, body := call(t, http.MethodPost, "/api/auth/password", userToken, map[string]any{
+		"currentPassword": "q", "newPassword": long,
+	}); status != http.StatusBadRequest {
+		t.Fatalf("a 73-byte new password: %d %v", status, body)
 	}
 }

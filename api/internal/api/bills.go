@@ -65,7 +65,9 @@ func (s *Server) handleSetBillByNumber(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
 		return
 	}
-	companyKey := strings.ToUpper(strings.TrimSpace(req.CompanyKey))
+	// The key is the company's own, exactly as it is stored: "sharma" is not
+	// "SHARMA". Trim what was sent, then compare as it is.
+	companyKey := strings.TrimSpace(req.CompanyKey)
 	if companyKey == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "companyKey is required")
 		return

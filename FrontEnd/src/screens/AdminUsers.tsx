@@ -160,11 +160,14 @@ function NewUserSheet({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [fullName, setFullName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [again, setAgain] = useState('')
   const [role, setRole] = useState<'user' | 'admin'>('user')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const ready = fullName.trim() !== '' && username.trim().length >= 3 && password.length >= 8
+  const mismatch = again !== '' && again !== password
+  const ready =
+    fullName.trim() !== '' && username.trim().length >= 3 && password !== '' && password === again
 
   async function save() {
     setBusy(true)
@@ -207,8 +210,11 @@ function NewUserSheet({ onClose, onCreated }: { onClose: () => void; onCreated: 
             placeholder="meena"
           />
         </Field>
-        <Field label="Password" hint="At least eight characters. Tell them the password yourself.">
+        <Field label="Password" hint="Tell them the password yourself.">
           <TextInput value={password} onChange={(event) => setPassword(event.target.value)} autoCapitalize="none" />
+        </Field>
+        <Field label="Password again" error={mismatch ? 'The two passwords are different.' : undefined}>
+          <TextInput value={again} onChange={(event) => setAgain(event.target.value)} autoCapitalize="none" />
         </Field>
         <div>
           <p className="mb-1.5 text-label font-medium text-muted">Role</p>
@@ -257,7 +263,7 @@ function ResetSheet({ user, onClose, onDone }: { user: AdminUser; onClose: () =>
       onClose={onClose}
       footer={
         <>
-          <PrimaryButton onClick={save} disabled={password.length < 8 || busy}>
+          <PrimaryButton onClick={save} disabled={password === '' || busy}>
             {busy ? 'Saving…' : 'Set password'}
           </PrimaryButton>
           <SecondaryButton onClick={onClose} disabled={busy}>

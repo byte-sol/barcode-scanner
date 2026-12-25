@@ -206,12 +206,12 @@ func validateNewUser(fullName, username, password, role string) (int, string, st
 	if !validUsername(strings.TrimSpace(username)) {
 		return http.StatusBadRequest, "INVALID_USER", "username must be 3 to 32 characters of a-z, 0-9, dot, dash or underscore"
 	}
-	if len(password) < 8 {
-		return http.StatusBadRequest, "INVALID_USER", "password must be at least 8 characters"
+	if password == "" {
+		return http.StatusBadRequest, "INVALID_USER", "password is required"
 	}
 	if len(password) > 72 {
-		// bcrypt only reads the first 72 bytes; refusing is clearer than truncating.
-		return http.StatusBadRequest, "INVALID_USER", "password must be at most 72 characters"
+		// bcrypt cannot hash past 72 bytes; refusing is clearer than truncating.
+		return http.StatusBadRequest, "INVALID_USER", "password must be at most 72 bytes"
 	}
 	if role != "admin" && role != "user" {
 		return http.StatusBadRequest, "INVALID_USER", "role must be admin or user"
@@ -330,8 +330,13 @@ func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
 		return
 	}
-	if len(req.NewPassword) < 8 || len(req.NewPassword) > 72 {
-		writeError(w, http.StatusBadRequest, "INVALID_USER", "password must be 8 to 72 characters")
+	if req.NewPassword == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_USER", "password is required")
+		return
+	}
+	if len(req.NewPassword) > 72 {
+		// bcrypt cannot hash past 72 bytes; refusing is clearer than truncating.
+		writeError(w, http.StatusBadRequest, "INVALID_USER", "password must be at most 72 bytes")
 		return
 	}
 	hash, err := auth.HashPassword(req.NewPassword)

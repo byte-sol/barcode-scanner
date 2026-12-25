@@ -22,9 +22,8 @@ export function ChangePassword({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const tooShort = next !== '' && next.length < 8
   const mismatch = again !== '' && again !== next
-  const ready = current !== '' && next.length >= 8 && next === again
+  const ready = current !== '' && next !== '' && next === again
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -56,12 +55,7 @@ export function ChangePassword({
             />
           </Field>
 
-          <Field
-            label="New password"
-            required
-            error={tooShort ? 'At least 8 characters.' : undefined}
-            hint="At least 8 characters."
-          >
+          <Field label="New password" required>
             <TextInput
               type="password"
               value={next}

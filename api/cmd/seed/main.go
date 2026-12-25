@@ -27,8 +27,8 @@ func main() {
 	if username == "" || password == "" {
 		log.Fatal("SUPERADMIN_USERNAME and SUPERADMIN_PASSWORD are required")
 	}
-	if len(password) < 8 {
-		log.Fatal("SUPERADMIN_PASSWORD must be at least 8 characters")
+	if len(password) > 72 {
+		log.Fatal("SUPERADMIN_PASSWORD must be at most 72 bytes: bcrypt cannot hash past that")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

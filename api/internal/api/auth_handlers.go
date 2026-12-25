@@ -146,13 +146,13 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the current password is required")
 		return
 	}
-	if len(req.NewPassword) < 8 {
-		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the new password must be at least 8 characters")
+	if req.NewPassword == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the new password is required")
 		return
 	}
 	if len(req.NewPassword) > 72 {
-		// bcrypt only reads the first 72 bytes; refusing is clearer than truncating.
-		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the new password must be at most 72 characters")
+		// bcrypt cannot hash past 72 bytes; refusing is clearer than truncating.
+		writeError(w, http.StatusBadRequest, "INVALID_PASSWORD", "the new password must be at most 72 bytes")
 		return
 	}
 	if req.NewPassword == req.CurrentPassword {

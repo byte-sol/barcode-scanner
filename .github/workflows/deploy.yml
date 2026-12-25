@@ -1,0 +1,89 @@
+name: deploy
+
+# Every push to main goes to the box, and the same job can be started by hand
+# from the Actions tab. The API is checked before anything touches the server,
+# and the deploy fails if the box does not answer its health check afterwards.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time, and never cancel one that is already running: a
+# half-finished deploy would leave the container replaced and unverified.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: vet and build the API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - name: go vet
+        working-directory: api
+        run: go vet ./...
+      - name: go build
+        working-directory: api
+        run: go build ./...
+
+  deploy:
+    name: deploy to the box
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Load the deploy key
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+
+      - name: Trust the host
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Build and swap the container on the box
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh "$DEPLOY_USER@$DEPLOY_HOST" "COMMIT=$GITHUB_SHA bash -s" <<'REMOTE'
+          set -euo pipefail
+
+          cd /opt/pos/src
+          git fetch --quiet origin
+          git checkout --quiet --force "$COMMIT"
+          echo "checked out $(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
+
+          # The image is named after the commit, and the one being replaced is
+          # left in place so a rollback is one docker run away.
+          short=$(git rev-parse --short HEAD)
+          previous=$(docker inspect --format '{{.Config.Image}}' pos-api 2>/dev/null || echo none)
+          echo "previous image: $previous"
+          echo "rollback: docker rm -f pos-api && docker run -d --name pos-api --network pos-net --restart unless-stopped -m 128m --env-file /opt/pos/api.env -p 127.0.0.1:8099:8080 $previous"
+
+          docker build -t "pos-api:$short" -f api/Dockerfile api/
+          docker rm -f pos-api
+          docker run -d --name pos-api --network pos-net --restart unless-stopped -m 128m \
+            --env-file /opt/pos/api.env -p 127.0.0.1:8099:8080 "pos-api:$short"
+
+          # Wait for the API to answer before calling this a deploy.
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/health || true)
+            if [ "$code" = "200" ]; then
+              echo "health 200 after ${i} tries, running pos-api:$short"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "the box never answered its health check"
+          docker logs --tail 40 pos-api || true
+          exit 1
+          REMOTE

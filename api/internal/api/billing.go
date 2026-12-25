@@ -26,7 +26,9 @@ func (s *Server) handleBillingOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 
-	companyKey := strings.ToUpper(strings.TrimSpace(q.Get("companyKey")))
+	// The company key is compared exactly as it is stored: "sharma" and
+	// "SHARMA" are two different shops, so the case is never rewritten here.
+	companyKey := strings.TrimSpace(q.Get("companyKey"))
 	if companyKey == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "companyKey is required")
 		return

@@ -13,7 +13,7 @@ func TestCreateCompanyWithItsFirstAdmin(t *testing.T) {
 	owner := login(t, "owner", "password123")
 
 	status, body := call(t, http.MethodPost, "/api/superadmin/companies", owner, map[string]any{
-		"companyKey": "shop000003", // the API uppercases it
+		"companyKey": "shop000003", // stored exactly as it is typed
 		"name":       "Verma Traders",
 		"admin": map[string]any{
 			"fullName": "Neha Verma", "username": "neha", "password": "password123",
@@ -23,8 +23,8 @@ func TestCreateCompanyWithItsFirstAdmin(t *testing.T) {
 		t.Fatalf("create company: %d %v", status, body)
 	}
 	company, _ := body["company"].(map[string]any)
-	if company["companyKey"] != "SHOP000003" {
-		t.Fatalf("the key was not uppercased: %v", company)
+	if company["companyKey"] != "shop000003" {
+		t.Fatalf("the key changed case: %v", company)
 	}
 
 	// The first admin can sign in and lands in the new company.
@@ -35,7 +35,7 @@ func TestCreateCompanyWithItsFirstAdmin(t *testing.T) {
 		t.Fatalf("the first admin cannot sign in: %d %v", status, loginBody)
 	}
 	user, _ := loginBody["user"].(map[string]any)
-	if user["companyKey"] != "SHOP000003" || user["role"] != "admin" {
+	if user["companyKey"] != "shop000003" || user["role"] != "admin" {
 		t.Fatalf("first admin: %v", user)
 	}
 
@@ -48,7 +48,7 @@ func TestCreateCompanyWithItsFirstAdmin(t *testing.T) {
 }
 
 // The key is validated by the API and again by the database: one to ten
-// characters of A to Z and 0 to 9, and nothing else.
+// characters of A to Z, a to z and 0 to 9, and nothing else.
 func TestCreateCompanyChecksItsKey(t *testing.T) {
 	reset(t)
 	createSuperadmin(t, "owner", "password123")
@@ -65,8 +65,8 @@ func TestCreateCompanyChecksItsKey(t *testing.T) {
 		}
 	}
 
-	// Lower case is accepted and stored as capitals; one character and ten
-	// characters are both good keys.
+	// Lower case is accepted and kept; one character and ten characters are both
+	// good keys. Case is part of the key, so "shop" and "SHOP" are two shops.
 	create := func(key, username string) (int, map[string]any) {
 		return call(t, http.MethodPost, "/api/superadmin/companies", owner, map[string]any{
 			"companyKey": key, "name": "X",
@@ -79,8 +79,11 @@ func TestCreateCompanyChecksItsKey(t *testing.T) {
 	if status, body := create("shop", "lowercaseadmin"); status != http.StatusCreated {
 		t.Fatalf("a lower case key: %d %v", status, body)
 	}
-	if status, body := create("SHOP", "secondloweradmin"); status != http.StatusConflict {
-		t.Fatalf("a lower case key was not stored as capitals: %d %v", status, body)
+	if status, body := create("SHOP", "uppercaseadmin"); status != http.StatusCreated {
+		t.Fatalf("the upper case twin of a lower case key: %d %v", status, body)
+	}
+	if status, body := create("shop", "secondsameadmin"); status != http.StatusConflict {
+		t.Fatalf("the same key twice: %d %v", status, body)
 	}
 	if status, body := create("SHOP000004", "longkeyadmin"); status != http.StatusCreated {
 		t.Fatalf("a ten-character key: %d %v", status, body)
@@ -89,6 +92,87 @@ func TestCreateCompanyChecksItsKey(t *testing.T) {
 	// A taken key is a conflict, not a silent overwrite.
 	if status, body := create("SHOP000004", "secondadmin"); status != http.StatusConflict {
 		t.Fatalf("duplicate key: %d %v", status, body)
+	}
+}
+
+// The key is stored exactly as it is typed and every lookup is case-sensitive:
+// "sharma" is a shop of its own, and "SHARMA" is a different shop that does not
+// exist until somebody creates it.
+func TestCompanyKeyKeepsItsCase(t *testing.T) {
+	reset(t)
+	createSuperadmin(t, "owner", "password123")
+	owner := login(t, "owner", "password123")
+
+	status, body := call(t, http.MethodPost, "/api/superadmin/companies", owner, map[string]any{
+		"companyKey": " sharma ", // the trim still applies
+		"name":       "Sharma Kirana",
+		"admin": map[string]any{
+			"fullName": "Anita Sharma", "username": "anita", "password": "password123",
+		},
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create company: %d %v", status, body)
+	}
+	company, _ := body["company"].(map[string]any)
+	if company["companyKey"] != "sharma" {
+		t.Fatalf("the key was not stored as typed: %v", company)
+	}
+
+	// The list reads it back the same way.
+	status, body = call(t, http.MethodGet, "/api/superadmin/companies", owner, nil)
+	if status != http.StatusOK {
+		t.Fatalf("list companies: %d %v", status, body)
+	}
+	found := ""
+	for _, row := range body["companies"].([]any) {
+		if row.(map[string]any)["companyKey"] == "sharma" {
+			found = "sharma"
+		}
+	}
+	if found != "sharma" {
+		t.Fatalf("the list does not show the key as typed: %v", body)
+	}
+
+	// The shop signs in and takes an order.
+	token := login(t, "anita", "password123")
+	number := newOrder(t, token, "case01", "Mohit Bansal", "99001 22334")
+
+	// Billing software naming "SHARMA" is naming a shop that does not exist.
+	status, body = callWith(t, http.MethodPut, "/api/orders/bill", billingHeader(), map[string]any{
+		"companyKey": "SHARMA", "orderNumber": number, "billNumber": "17", "billAmount": 101,
+	})
+	if status != http.StatusNotFound {
+		t.Fatalf("an upper case key billed the lower case shop: %d %v", status, body)
+	}
+	// The shop's own spelling works, and stray spaces are still dropped.
+	status, body = callWith(t, http.MethodPut, "/api/orders/bill", billingHeader(), map[string]any{
+		"companyKey": " sharma ", "orderNumber": number, "billNumber": "17", "billAmount": 101,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("bill with the shop's own key: %d %v", status, body)
+	}
+
+	// The read side is just as strict.
+	status, body = callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHARMA", billingHeader(), nil)
+	if status != http.StatusOK || body["total"] != float64(0) {
+		t.Fatalf("SHARMA read %d %v", status, body)
+	}
+	status, body = callWith(t, http.MethodGet, "/api/billing/orders?companyKey=sharma", billingHeader(), nil)
+	if status != http.StatusOK || body["total"] != float64(1) {
+		t.Fatalf("sharma read %d %v", status, body)
+	}
+
+	// The superadmin PATCH trims its path and then matches the exact key.
+	status, body = call(t, http.MethodPatch, "/api/superadmin/companies/SHARMA", owner, map[string]any{"name": "Nope"})
+	if status != http.StatusNotFound {
+		t.Fatalf("PATCH on SHARMA touched sharma: %d %v", status, body)
+	}
+	status, body = call(t, http.MethodPatch, "/api/superadmin/companies/%20sharma%20", owner, map[string]any{"name": "Sharma Kirana and Sons"})
+	if status != http.StatusOK {
+		t.Fatalf("PATCH on a padded sharma: %d %v", status, body)
+	}
+	if company, _ := body["company"].(map[string]any); company["companyKey"] != "sharma" {
+		t.Fatalf("the PATCH answered with a different key: %v", body)
 	}
 }
 

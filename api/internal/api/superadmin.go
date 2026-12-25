@@ -13,7 +13,7 @@ import (
 	"github.com/byte-sol/barcode-scanner/api/internal/db"
 )
 
-var companyKeyPattern = regexp.MustCompile(`^[A-Z0-9]+$`)
+var companyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 type createCompanyRequest struct {
 	CompanyKey string `json:"companyKey"`
@@ -37,15 +37,17 @@ func (s *Server) handleCreateCompany(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
 		return
 	}
-	key := strings.ToUpper(strings.TrimSpace(req.CompanyKey))
+	// The key is stored exactly as it is typed: "sharma" and "SHARMA" are two
+	// different companies, so nothing here changes its case.
+	key := strings.TrimSpace(req.CompanyKey)
 	// The column is VARCHAR(10), so a longer key is refused here instead of
 	// coming back from the database as an internal error.
 	if len(key) > 10 {
-		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key is at most 10 characters of A-Z and 0-9")
+		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key is at most 10 characters of A-Z, a-z and 0-9")
 		return
 	}
 	if !companyKeyPattern.MatchString(key) {
-		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key must contain one or more characters of A-Z and 0-9")
+		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key must contain one or more characters of A-Z, a-z and 0-9")
 		return
 	}
 	if strings.TrimSpace(req.Name) == "" {
@@ -88,7 +90,7 @@ func (s *Server) handleCreateCompany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if db.IsCheck(err) {
-		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key must contain one or more characters of A-Z and 0-9")
+		writeError(w, http.StatusBadRequest, "INVALID_COMPANY_KEY", "the company key must contain one or more characters of A-Z, a-z and 0-9")
 		return
 	}
 	if err != nil {
@@ -157,7 +159,9 @@ func (s *Server) handleUpdateCompany(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
 		return
 	}
-	key := r.PathValue("key")
+	// The key names the company exactly as it was stored, case and all: the
+	// path is trimmed like every other place a key arrives, but never re-cased.
+	key := strings.TrimSpace(r.PathValue("key"))
 	tag, err := s.DB.Pool.Exec(r.Context(),
 		`UPDATE companies SET name = COALESCE($2::text, name), is_active = COALESCE($3::boolean, is_active),
 		        updated_at = now()

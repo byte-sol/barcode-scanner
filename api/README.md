@@ -54,9 +54,11 @@ next number.
 
 ## The rules worth knowing
 
-- **The company key is the tenant.** Ten characters of `A-Z0-9`, the primary key
-  of `companies`, carried on every tenant table, immutable by trigger. A request
-  never carries a tenant: the API reads the caller's company from their user row.
+- **The company key is the tenant.** One to ten characters of `A-Z`, `a-z` and
+  `0-9`, stored exactly as it is typed and compared case-sensitively, so `sharma`
+  and `SHARMA` are two different shops. It is the primary key of `companies`,
+  carried on every tenant table, immutable by trigger. A request never carries a
+  tenant: the API reads the caller's company from their user row.
 - **One login, two fields.** Username and password. A username is unique across
   the whole application (a trigger keeps `users` and `superadmins` from sharing
   one), so the username alone decides the company.

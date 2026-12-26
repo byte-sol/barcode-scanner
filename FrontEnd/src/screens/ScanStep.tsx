@@ -68,7 +68,8 @@ export function ScanStep({
   const [addingError, setAddingError] = useState('')
   const [editing, setEditing] = useState<(LineDraft & { index: number; focus?: LineField }) | null>(null)
   const [editingError, setEditingError] = useState('')
-  const [duplicate, setDuplicate] = useState<{ barcode: string; quantity: string } | null>(null)
+  const [duplicate, setDuplicate] = useState<{ barcode: string; quantity: string; rate: string } | null>(null)
+  const [duplicateError, setDuplicateError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [lastAdded, setLastAdded] = useState<{ code: string; at: number } | null>(null)
@@ -114,9 +115,6 @@ export function ScanStep({
   )
   const canSave = items.length > 0 && !broken && !saving
   const lastAddedItem = lastAdded ? items.find((item) => item.barcode === lastAdded.code) : undefined
-  // The line the duplicate sheet is about, so it can say what that line is
-  // already at instead of only how many.
-  const duplicateItem = duplicate ? items.find((item) => item.barcode === duplicate.barcode) : undefined
 
   // Opening a line in the edit popup, on the value that was tapped.
   function openLine(item: DraftItem, index: number, focus?: LineField) {
@@ -149,7 +147,8 @@ export function ScanStep({
     setBarcode('')
     const existing = items.find((item) => item.barcode === code)
     if (existing) {
-      setDuplicate({ barcode: code, quantity: existing.quantity })
+      setDuplicateError('')
+      setDuplicate({ barcode: code, quantity: existing.quantity, rate: existing.rate })
       return 'duplicate'
     }
     setAddingError('')
@@ -213,16 +212,38 @@ export function ScanStep({
     setEditing(null)
   }
 
+  // What is wrong with the duplicate sheet's two values, or an empty string when
+  // nothing is. The quantity is the same rule as a new line; the rate is
+  // prefilled here, so a blank one is a slip rather than a free line and it is
+  // refused instead of quietly becoming zero.
+  function duplicateProblem(line: { quantity: string; rate: string }): string {
+    const quantity = Number(line.quantity)
+    if (!line.quantity.trim() || !Number.isFinite(quantity) || quantity <= 0) {
+      return 'Quantity must be more than zero.'
+    }
+    if (line.rate.trim() === '') return 'Enter the rate, or 0 for a free line.'
+    if (!Number.isFinite(Number(line.rate)) || Number(line.rate) < 0) {
+      return 'Rate must be a number, zero or more.'
+    }
+    return ''
+  }
+
   function applyDuplicate() {
     if (!duplicate) return
-    const nextQuantity = Number(duplicate.quantity)
-    if (!Number.isFinite(nextQuantity) || nextQuantity <= 0) return
+    const problem = duplicateProblem(duplicate)
+    if (problem) {
+      setDuplicateError(problem)
+      return
+    }
+    const nextQuantity = String(Number(duplicate.quantity))
+    const nextRate = duplicate.rate.trim()
     setItems((current) =>
       current.map((item) =>
-        item.barcode === duplicate.barcode ? { ...item, quantity: String(nextQuantity) } : item,
+        item.barcode === duplicate.barcode ? { ...item, quantity: nextQuantity, rate: nextRate } : item,
       ),
     )
     setDuplicate(null)
+    setDuplicateError('')
     setBarcode('')
   }
 
@@ -495,7 +516,7 @@ export function ScanStep({
         onClose={() => setDuplicate(null)}
         footer={
           <>
-            <PrimaryButton onClick={applyDuplicate}>Update quantity</PrimaryButton>
+            <PrimaryButton onClick={applyDuplicate}>Update the line</PrimaryButton>
             <GhostButton className="w-full" onClick={() => setDuplicate(null)}>
               Cancel
             </GhostButton>
@@ -504,20 +525,9 @@ export function ScanStep({
       >
         <Chip tone="warn">Duplicate</Chip>
         <p className="mt-2 text-meta text-ink">
-          <span className="num">{duplicate?.barcode}</span> is already in this order. Change how many, or cancel.
+          <span className="num">{duplicate?.barcode}</span> is already in this order. Change how many, the
+          rate, or cancel.
         </p>
-        {duplicateItem ? (
-          <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 border-y border-line py-2 text-meta">
-            <dt className="text-label text-muted">In the order</dt>
-            <dd className="num">{duplicateItem.quantity}</dd>
-            <dt className="text-label text-muted">Rate</dt>
-            <dd className="num">{money(Number(duplicateItem.rate) || 0)}</dd>
-            <dt className="text-label text-muted">Line total</dt>
-            <dd className="num">
-              {money((Number(duplicateItem.quantity) || 0) * (Number(duplicateItem.rate) || 0))}
-            </dd>
-          </dl>
-        ) : null}
         <div className="mt-4">
           <QuantityField
             label="Quantity"
@@ -527,6 +537,27 @@ export function ScanStep({
             }
           />
         </div>
+        <div className="mt-4">
+          <Field label="Rate" hint="Tap it and the whole value is selected, so typing replaces it.">
+            <TextInput
+              value={duplicate?.rate ?? ''}
+              onChange={(event) =>
+                setDuplicate((current) => (current ? { ...current, rate: event.target.value } : current))
+              }
+              inputMode="decimal"
+              selectOnFocus
+              placeholder="0.00"
+              big
+            />
+          </Field>
+        </div>
+        <div className="mt-4 flex items-baseline justify-between border-t border-line pt-3">
+          <span className="text-label text-muted">Line total</span>
+          <span className="num text-[1.0625rem] font-semibold">
+            {money((Number(duplicate?.quantity) || 0) * (Number(duplicate?.rate) || 0))}
+          </span>
+        </div>
+        {duplicateError ? <p className="mt-3 text-label text-danger">{duplicateError}</p> : null}
       </Sheet>
     </Page>
   )
@@ -567,6 +598,7 @@ function LineFields({
           ref={barcodeRef}
           value={line.barcode}
           onChange={(event) => onChange({ ...line, barcode: event.target.value })}
+          selectOnFocus
           type="text"
           autoComplete="off"
           autoCorrect="off"

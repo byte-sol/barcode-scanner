@@ -186,6 +186,12 @@ Errors are `{"error": {"code": "...", "message": "..."}}`. Money leaves as a
 string with two decimals, `"101.00"`, because Postgres formats it and JavaScript
 never rounds it.
 
+The table browser is the one place that does not answer in UTC: a
+`timestamp with time zone` cell comes back as the shop's wall clock with the zone
+beside it, `2026-12-26 00:49:42 IST`, and a day picked in its date filter runs
+midnight to midnight IST, the same as the shop's own lists. Those columns are
+generated, so the format never travels back in an edit.
+
 ## Where this differs from the build spec
 
 The spec is the approved document; these are the eight decisions it left open,

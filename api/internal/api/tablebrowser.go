@@ -153,12 +153,26 @@ func (s *Server) tableInfo(name string) (tableInfo, bool) {
 	return tableInfo{}, false
 }
 
+// shopZoneSQL is the shop's timezone as a SQL literal. The console shows times
+// in it, the same zone the order days are cut in.
+const shopZoneSQL = "'Asia/Kolkata'"
+
 // selectList reads every cell as text. Postgres does the formatting, so the
 // browser shows exactly what is stored, and a cell typed back in is cast to the
 // column's own type on the way in.
+//
+// A timestamp with time zone is the one exception: it is shown as the shop's
+// wall clock with the zone beside it, so the console reads like the shop's
+// screens and not like a server in UTC. Those columns are generated and cannot
+// be typed in or typed over, so no value ever travels back through this format.
 func selectList(t tableInfo) string {
 	parts := make([]string, len(t.Columns))
 	for i, c := range t.Columns {
+		if c.Type == "timestamp with time zone" {
+			parts[i] = "to_char(" + quoteIdent(c.Name) + " AT TIME ZONE " + shopZoneSQL +
+				", 'YYYY-MM-DD HH24:MI:SS') || ' IST' AS " + quoteIdent(c.Name)
+			continue
+		}
 		parts[i] = quoteIdent(c.Name) + "::text AS " + quoteIdent(c.Name)
 	}
 	return strings.Join(parts, ", ")
@@ -316,6 +330,17 @@ func filterClause(table tableInfo, query url.Values, args *[]any) ([]string, err
 				return nil, fmt.Errorf("%s takes a date like 2026-12-01", name)
 			}
 			*args = append(*args, value)
+			// A day picked in the filter is the shop's day, the same one the cell
+			// shows: midnight to midnight in Asia/Kolkata. A plain timestamp has
+			// no zone to convert, so it is compared as it is stored.
+			if column.Type == "timestamp with time zone" {
+				if op == "to" {
+					parts = append(parts, quoteIdent(name)+" < (("+placeholder+"::date + 1)::timestamp AT TIME ZONE "+shopZoneSQL+")")
+				} else {
+					parts = append(parts, quoteIdent(name)+" >= ("+placeholder+"::timestamp AT TIME ZONE "+shopZoneSQL+")")
+				}
+				continue
+			}
 			if op == "to" {
 				// A day picked in the filter includes that whole day.
 				parts = append(parts, quoteIdent(name)+" < "+placeholder+"::date + 1")

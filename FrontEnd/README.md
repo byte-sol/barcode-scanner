@@ -9,6 +9,10 @@ React + Vite + TypeScript + Tailwind. No router, no state library, no component
 kit: the screens are plain components with `useState`, and the API client is one
 file of small functions.
 
+Every date and time on screen is the shop's, in Asia/Kolkata, whatever zone the
+phone or laptop is set to. `src/dates.ts` is the one place that turns an instant
+into a day or a clock time, and the API keeps sending UTC instants.
+
 ## Run it
 
 ```sh

@@ -5,9 +5,10 @@ details, scan barcodes into an order, read the bill the shop's billing system
 wrote, and (for an admin) manage the shop's logins or (for the superadmin)
 browse every table.
 
-React + Vite + TypeScript + Tailwind. No router, no state library, no component
-kit: the screens are plain components with `useState`, and the API client is one
-file of small functions.
+React + Vite + TypeScript + Tailwind. No router library, no state library, no
+component kit: the screens are plain components with `useState`, `src/router.ts`
+is about a hundred lines over the browser's own history, and the API client is
+one file of small functions.
 
 Every date and time on screen is the shop's, in Asia/Kolkata, whatever zone the
 phone or laptop is set to. `src/dates.ts` is the one place that turns an instant
@@ -35,8 +36,8 @@ pnpm lint
 | --- | --- |
 | Sign in | Username and password. No email, no company key: the username decides the shop. |
 | Orders | The orders of one day, newest first, with a date stepper and a heading over each column. Each row shows the number, customer, the time it was taken, the item count, the total and the bill state. An admin sees the whole shop, a page at a time; a user sees only their own. |
-| New order, step 1 | Customer name and phone, then the address: three lines of at most 125 characters each, a state from a dropdown (Delhi unless another is picked) and a PIN code. Only the name and the phone are required, and each carries a red star; the address is optional. The button says what is missing while it is disabled. |
-| New order, step 2 | The scanning screen: camera, the barcode field, the running list, and the three live totals in a sticky bar with the save button. A scan opens a popup for the quantity and the rate; tapping a line's quantity or rate opens that line on the value tapped. |
+| New order, step 1 | Phone first, then the customer's name, then an optional GST number, which has to look like a GSTIN when it is filled in. Under that the address: three lines of at most 125 characters each, a state field that searches the list as it is typed (Delhi unless another is picked, and a name the list does not have is kept as typed) and a PIN code. Only the name and the phone are required, and each carries a red star; the address is optional. The button says what is missing while it is disabled. |
+| New order, step 2 | The scanning screen: camera, the barcode field, the running list, and the three live totals in a sticky bar with the save button. A scan opens a popup for the quantity and the rate; tapping a line's quantity or rate opens that line on the value tapped, with the whole value selected so typing replaces it. A barcode already in the order opens a sheet that shows the line's quantity, rate and total. Going back with lines on the order asks first. |
 | Order | One order, with the bill block. While the bill is pending the order can be edited or deleted; once a bill exists the items are closed, but the customer details stay editable. |
 | Password | Change your own password. The current one is asked for, the new one twice, and every other device is signed out. |
 | Team | Admins only: the shop's logins. Create, deactivate, reset password. |
@@ -82,10 +83,9 @@ ends with a Load more button and a `Showing 100 of 437` line while there is
 more to fetch.
 
 A plain user's day comes from `GET /api/orders?date=`, which returns that day's
-count and value with the rows, so their header shows both. The admin endpoint
-returns a count but no day value, so an admin header shows the count alone
-rather than a total summed from a page. That needs a backend change (a sum over
-the filtered range in the same response) before admins get their day total back.
+count, quantity and value with the rows. The admin endpoint sums the same three
+over the whole filtered range, not over the page, so both headers say
+`12 orders · 84 items · ₹41,200.00` and neither is added up in the browser.
 
 ## Type and colour
 
@@ -119,6 +119,37 @@ Typing a barcode by hand is always possible.
 Scanning a barcode that is already in the order opens a sheet offering to change
 its quantity or cancel, and the same code twice in two seconds counts as one
 scan.
+
+The camera that was picked is kept on the device (`pos.camera.v1`), so a phone
+with a wide lens and a normal one does not go back to the default lens on the
+next order.
+
+## Routes
+
+Every screen has a path, so the phone's back button walks back through the app
+instead of closing it, and a link opens the screen it names.
+
+| Path | Screen |
+| --- | --- |
+| `/` | The day's orders |
+| `/orders/new` | Customer details for a new order |
+| `/orders/new/items` | The scanning screen for it |
+| `/orders/:id` | One order |
+| `/orders/:id/items` | Editing that order's items |
+| `/orders/:id/customer` | Editing who it is for |
+| `/users` | Team, admins only |
+| `/password` | Change your own password |
+| `/tables` | The console, superadmins only |
+
+`src/router.ts` keeps the browser's history as the stack and the route object
+beside it in memory, so going back restores a screen exactly as it was, items
+included. A reload has no memory of that: the URL and the saved draft rebuild
+what they can, and a half-finished edit of an existing order lands on the order
+itself, which is the honest place to be. A screen the signed-in role cannot open
+goes back to one it can.
+
+`vercel.json` rewrites every path to `index.html`, so a reload or a shared link
+on any of these paths serves the app rather than a 404.
 
 ## The draft
 

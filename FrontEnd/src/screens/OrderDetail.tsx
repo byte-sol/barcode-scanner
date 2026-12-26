@@ -127,6 +127,11 @@ export function OrderDetail({
                 {addressLines(order.customer).map((line, index) => (
                   <p key={index}>{line}</p>
                 ))}
+                {order.customer.gstin ? (
+                  <p>
+                    GST <span className="num">{order.customer.gstin}</span>
+                  </p>
+                ) : null}
               </div>
             </section>
 

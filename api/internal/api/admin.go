@@ -45,7 +45,7 @@ func (s *Server) handleAdminOrders(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not count the orders")
 		return
 	}
-	value, err := s.dayTotal(r.Context(), filter)
+	value, quantity, err := s.dayTotal(r.Context(), filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not read the day total")
 		return
@@ -55,7 +55,7 @@ func (s *Server) handleAdminOrders(w http.ResponseWriter, r *http.Request) {
 		"pageSize": filter.pageSize,
 		"total":    total,
 		"orders":   orders,
-		"totals":   map[string]any{"orders": total, "totalValue": value},
+		"totals":   map[string]any{"orders": total, "totalQuantity": quantity, "totalValue": value},
 	})
 }
 

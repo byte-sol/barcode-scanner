@@ -1,13 +1,19 @@
+import { useState } from 'react'
 import type { Customer } from '../api'
+import { GSTIN_EXAMPLE, gstinLooksValid } from '../gstin'
 import { DEFAULT_STATE, STATES } from '../states'
-import { Field, FooterBar, Page, PrimaryButton, Select, TextInput, TopBar } from '../ui'
+import { Field, FooterBar, Page, PrimaryButton, TextInput, TopBar } from '../ui'
 
-// Step one of a new order: who it is for. Only the name and the phone are
-// required and they carry a red star; the address is optional, three lines for
-// the house, the area and the city, then the state and the PIN code on their
-// own. The button stays disabled until the two required fields are there, and
-// the line above it says which one is missing, so a dead button is never a
-// mystery.
+// Step one of a new order: who it is for. The phone number comes first, because
+// that is what the assistant asks for first and what the bill needs; then the
+// name and, for a customer who is a business, the GST number. Only the name and
+// the phone are required and they carry a red star; the address is optional,
+// three lines for the house, the area and the city, then the state and the PIN
+// code on their own.
+//
+// The button stays disabled until the required fields are there and the GST
+// number, if one is typed, looks like a GSTIN. The line above it says which one
+// is missing, so a dead button is never a mystery.
 export function CustomerStep({
   customer,
   title = 'New order',
@@ -31,22 +37,19 @@ export function CustomerStep({
 }) {
   const nameMissing = customer.name.trim() === ''
   const phoneMissing = customer.phone.trim() === ''
-  const ready = !nameMissing && !phoneMissing
+  const gstin = customer.gstin.trim()
+  const gstinWrong = gstin !== '' && !gstinLooksValid(gstin)
+  const ready = !nameMissing && !phoneMissing && !gstinWrong
 
-  const reason =
-    nameMissing && phoneMissing
-      ? 'Enter the customer name and the phone number to continue.'
-      : nameMissing
-        ? 'Enter the customer name to continue.'
-        : phoneMissing
-          ? 'Add the phone number to continue.'
+  const reason = gstinWrong
+    ? `The GST number must be 15 characters, like ${GSTIN_EXAMPLE}.`
+    : nameMissing && phoneMissing
+      ? 'Enter the phone number and the customer name to continue.'
+      : phoneMissing
+        ? 'Enter the phone number to continue.'
+        : nameMissing
+          ? 'Enter the customer name to continue.'
           : ''
-
-  // A state saved before the list changed, or one the shop adds later, still
-  // shows: it is offered next to the list instead of being silently dropped.
-  const stateOptions = customer.state !== '' && !STATES.includes(customer.state)
-    ? [customer.state, ...STATES]
-    : STATES
 
   return (
     <Page>
@@ -54,6 +57,15 @@ export function CustomerStep({
 
       <main className="flex-1 px-4 pt-5 pb-40">
         <div className="space-y-5">
+          <Field label="Phone" required>
+            <TextInput
+              value={customer.phone}
+              onChange={(event) => onChange({ ...customer, phone: event.target.value })}
+              inputMode="tel"
+              placeholder="98765 43210"
+            />
+          </Field>
+
           <Field label="Customer name" required>
             <TextInput
               value={customer.name}
@@ -62,12 +74,17 @@ export function CustomerStep({
             />
           </Field>
 
-          <Field label="Phone" required>
+          <Field label="GST number" hint="Optional. Only for a customer who is registered.">
             <TextInput
-              value={customer.phone}
-              onChange={(event) => onChange({ ...customer, phone: event.target.value })}
-              inputMode="tel"
-              placeholder="98765 43210"
+              value={customer.gstin}
+              onChange={(event) =>
+                onChange({ ...customer, gstin: event.target.value.toUpperCase().replace(/\s+/g, '') })
+              }
+              maxLength={15}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder={GSTIN_EXAMPLE}
             />
           </Field>
 
@@ -103,17 +120,10 @@ export function CustomerStep({
               </Field>
 
               <Field label="State">
-                <Select
+                <StateField
                   value={customer.state}
-                  onChange={(event) => onChange({ ...customer, state: event.target.value })}
-                >
-                  <option value="">Not set</option>
-                  {stateOptions.map((state) => (
-                    <option key={state} value={state}>
-                      {state}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={(state) => onChange({ ...customer, state })}
+                />
               </Field>
 
               <Field label="PIN code">
@@ -146,5 +156,71 @@ export function CustomerStep({
         </PrimaryButton>
       </FooterBar>
     </Page>
+  )
+}
+
+// The state is a text field that searches the list as it is typed, because a
+// dropdown of thirty-six names is a long scroll on a phone. Picking a name keeps
+// it exactly as the list spells it; typing something the list does not have is
+// kept as typed, so a state the shop adds later needs no change here.
+function StateField({ value, onChange }: { value: string; onChange: (state: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const query = value.trim().toLowerCase()
+  const matches = query === '' ? STATES : STATES.filter((state) => state.toLowerCase().includes(query))
+  const exact = STATES.includes(value.trim())
+  const unmatched = value.trim() !== '' && matches.length === 0
+
+  return (
+    <div className="relative">
+      <TextInput
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value)
+          setOpen(true)
+        }}
+        onFocus={(event) => {
+          setOpen(true)
+          // The list opens under the field, and the save button is pinned to the
+          // bottom of the screen: bring the field up so the suggestions are not
+          // behind it.
+          event.currentTarget.scrollIntoView({ block: 'center' })
+        }}
+        onBlur={() => setOpen(false)}
+        placeholder="Search or type a state"
+        autoCapitalize="words"
+        autoCorrect="off"
+        spellCheck={false}
+        role="combobox"
+        aria-expanded={open && !exact && matches.length > 0}
+        aria-autocomplete="list"
+      />
+
+      {open && !exact && matches.length > 0 ? (
+        <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-md border border-line bg-surface shadow-lg">
+          {matches.slice(0, 8).map((state) => (
+            <li key={state}>
+              {/* onPointerDown, so the tap lands before the field loses focus. */}
+              <button
+                type="button"
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  onChange(state)
+                  setOpen(false)
+                }}
+                className="block w-full px-3 py-3 text-left text-[0.9375rem] text-ink active:bg-paper"
+              >
+                {state}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {unmatched ? (
+        <p className="mt-1.5 text-label text-muted">
+          No state in the list matches that. It is kept as the state, exactly as typed.
+        </p>
+      ) : null}
+    </div>
   )
 }

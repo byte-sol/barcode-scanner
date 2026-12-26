@@ -187,7 +187,7 @@ func (s *Server) billingOrders(ctx context.Context, q billingQuery) ([]orderDeta
 
 	sql := `SELECT o.id, o.order_number, o.client_ref, o.customer_name, o.customer_phone,
 	               o.customer_address1, o.customer_address2, o.customer_address3,
-	               o.customer_state, o.customer_pincode,
+	               o.customer_state, o.customer_pincode, o.customer_gstin,
 	               o.bill_status, o.bill_number, o.bill_amount::text,
 	               o.created_at, o.updated_at, u.id, u.full_name,
 	               count(i.id), COALESCE(sum(i.quantity), 0),
@@ -221,7 +221,7 @@ func (s *Server) billingOrders(ctx context.Context, q billingQuery) ([]orderDeta
 		if err := rows.Scan(&detail.ID, &detail.OrderNumber, &detail.ClientRef,
 			&detail.Customer.Name, &detail.Customer.Phone,
 			&detail.Customer.Address1, &detail.Customer.Address2, &detail.Customer.Address3,
-			&detail.Customer.State, &detail.Customer.Pincode,
+			&detail.Customer.State, &detail.Customer.Pincode, &detail.Customer.GSTIN,
 			&detail.Bill.Status, &detail.Bill.Number, &detail.Bill.Amount,
 			&created, &updated, &creatorID, &creatorName,
 			&detail.Totals.ItemCount, &detail.Totals.TotalQuantity, &detail.Totals.TotalValue); err != nil {

@@ -109,13 +109,13 @@ func (s *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRow(r.Context(),
 			`INSERT INTO orders (company_key, order_number, client_ref, customer_name, customer_phone,
 			                     customer_address1, customer_address2, customer_address3,
-			                     customer_state, customer_pincode)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			                     customer_state, customer_pincode, customer_gstin)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 			 RETURNING id, created_at`,
 			acct.CompanyKey, orderNumber, clientRef,
 			customer.Name, customer.Phone,
 			customer.Address1, customer.Address2, customer.Address3,
-			customer.State, customer.Pincode).Scan(&orderID, &createdAt); err != nil {
+			customer.State, customer.Pincode, customer.GSTIN).Scan(&orderID, &createdAt); err != nil {
 			return err
 		}
 
@@ -212,6 +212,11 @@ func totalsFor(ctx context.Context, q querier, orderID string) (totalsJSON, erro
 
 var decimalPattern = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 
+// gstinPattern is the shape of a GSTIN: two digits of state code, the ten
+// characters of a PAN (five letters, four digits, one letter), the entity
+// number, a Z and the check character. A customer without one sends nothing.
+var gstinPattern = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$`)
+
 // addressLimit is the width of each address column in the database. A line is
 // counted in characters, the way VARCHAR(125) counts them, so a name or street
 // in a non-Latin script is measured the same on both sides.
@@ -236,6 +241,7 @@ func (c customerJSON) cleaned() customerJSON {
 		Address3: strings.TrimSpace(c.Address3),
 		State:    strings.TrimSpace(c.State),
 		Pincode:  strings.TrimSpace(c.Pincode),
+		GSTIN:    strings.ToUpper(strings.TrimSpace(c.GSTIN)),
 	}
 }
 
@@ -265,6 +271,11 @@ func validateCustomer(c customerJSON) string {
 		if digit < '0' || digit > '9' {
 			return "PIN code must be digits only"
 		}
+	}
+	// A GST number is optional, and blank is always fine. When one is typed it
+	// has to look like a GSTIN, because a wrong one goes on the bill.
+	if gstin := strings.ToUpper(strings.TrimSpace(c.GSTIN)); gstin != "" && !gstinPattern.MatchString(gstin) {
+		return "GST number must be 15 characters, like 22AAAAA0000A1Z5"
 	}
 	return ""
 }
@@ -382,14 +393,14 @@ func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not read the orders")
 		return
 	}
-	total, err := s.dayTotal(r.Context(), filter)
+	total, quantity, err := s.dayTotal(r.Context(), filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not read the day total")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"date":   from.Format("2006-01-02"),
-		"totals": map[string]any{"orders": len(orders), "totalValue": total},
+		"totals": map[string]any{"orders": len(orders), "totalQuantity": quantity, "totalValue": total},
 		"orders": orders,
 	})
 }
@@ -460,9 +471,9 @@ func (s *Server) queryOrders(ctx context.Context, f listFilter) ([]orderRowJSON,
 	return list, rows.Err()
 }
 
-// dayTotal is the value of every order the filter covers, summed by Postgres so
-// no money is ever added up in Go.
-func (s *Server) dayTotal(ctx context.Context, f listFilter) (string, error) {
+// dayTotal is the value and the quantity of everything the filter covers,
+// summed by Postgres so no money is ever added up in Go.
+func (s *Server) dayTotal(ctx context.Context, f listFilter) (string, int, error) {
 	args := []any{f.companyKey, f.from, f.to}
 	where := `o.company_key = $1 AND o.created_at >= $2 AND o.created_at < $3`
 	if f.userID != "" {
@@ -474,13 +485,14 @@ func (s *Server) dayTotal(ctx context.Context, f listFilter) (string, error) {
 		where += ` AND o.bill_status = $` + strconv.Itoa(len(args))
 	}
 	var value string
+	var quantity int
 	err := s.DB.Pool.QueryRow(ctx,
-		`SELECT COALESCE(sum(i.quantity * i.rate), 0)::text
+		`SELECT COALESCE(sum(i.quantity * i.rate), 0)::text, COALESCE(sum(i.quantity), 0)
 		   FROM orders o
 		   JOIN order_users ou ON ou.order_id = o.id
 		   JOIN order_items i ON i.order_id = o.id
-		  WHERE `+where, args...).Scan(&value)
-	return money(value), err
+		  WHERE `+where, args...).Scan(&value, &quantity)
+	return money(value), quantity, err
 }
 
 // handleGetOrder returns one order with its items, totals and creator.
@@ -506,7 +518,7 @@ func (s *Server) readOrder(ctx context.Context, acct account, id string) (orderD
 	err := s.DB.Pool.QueryRow(ctx,
 		`SELECT o.id, o.order_number, o.client_ref, o.customer_name, o.customer_phone,
 		        o.customer_address1, o.customer_address2, o.customer_address3,
-		        o.customer_state, o.customer_pincode,
+		        o.customer_state, o.customer_pincode, o.customer_gstin,
 		        o.bill_status, o.bill_number, o.bill_amount::text, o.created_at, o.updated_at,
 		        u.id, u.full_name
 		   FROM orders o
@@ -516,7 +528,7 @@ func (s *Server) readOrder(ctx context.Context, acct account, id string) (orderD
 		Scan(&detail.ID, &detail.OrderNumber, &detail.ClientRef,
 			&detail.Customer.Name, &detail.Customer.Phone,
 			&detail.Customer.Address1, &detail.Customer.Address2, &detail.Customer.Address3,
-			&detail.Customer.State, &detail.Customer.Pincode,
+			&detail.Customer.State, &detail.Customer.Pincode, &detail.Customer.GSTIN,
 			&detail.Bill.Status, &detail.Bill.Number, &detail.Bill.Amount,
 			&created, &updated, &creatorID, &creatorName)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -609,12 +621,12 @@ func (s *Server) handleUpdateOrder(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(r.Context(),
 			`UPDATE orders SET customer_name = $2, customer_phone = $3,
 			        customer_address1 = $4, customer_address2 = $5, customer_address3 = $6,
-			        customer_state = $7, customer_pincode = $8,
+			        customer_state = $7, customer_pincode = $8, customer_gstin = $9,
 			        updated_at = now()
 			  WHERE id = $1`,
 			id, customer.Name, customer.Phone,
 			customer.Address1, customer.Address2, customer.Address3,
-			customer.State, customer.Pincode); err != nil {
+			customer.State, customer.Pincode, customer.GSTIN); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1`, id); err != nil {
@@ -673,11 +685,11 @@ func (s *Server) handleUpdateCustomer(w http.ResponseWriter, r *http.Request) {
 	tag, err := s.DB.Pool.Exec(r.Context(),
 		`UPDATE orders SET customer_name = $3, customer_phone = $4,
 		        customer_address1 = $5, customer_address2 = $6, customer_address3 = $7,
-		        customer_state = $8, customer_pincode = $9, updated_at = now()
+		        customer_state = $8, customer_pincode = $9, customer_gstin = $10, updated_at = now()
 		  WHERE id = $1 AND company_key = $2`,
 		id, acct.CompanyKey, customer.Name, customer.Phone,
 		customer.Address1, customer.Address2, customer.Address3,
-		customer.State, customer.Pincode)
+		customer.State, customer.Pincode, customer.GSTIN)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not save the customer")
 		return

@@ -31,6 +31,7 @@ export function emptyCustomer(): Customer {
     address3: '',
     state: DEFAULT_STATE,
     pincode: '',
+    gstin: '',
   }
 }
 
@@ -53,6 +54,7 @@ export function loadDraft(): Draft | null {
         address3: saved.address3 ?? '',
         state: saved.state ?? DEFAULT_STATE,
         pincode: saved.pincode ?? '',
+        gstin: saved.gstin ?? '',
       },
       items: Array.isArray(parsed.items) ? parsed.items : [],
     }

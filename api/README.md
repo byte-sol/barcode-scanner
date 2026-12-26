@@ -108,8 +108,10 @@ next number.
   the billing partner, and which one you get depends only on what you present:
 
   - **A user's JWT** gets exactly what it always got: that user's own company,
-    the light row list, `{"date", "totals", "orders"}`. A `companyKey` in the
-    query changes nothing, so a shop user can never read another company.
+    the light row list, `{"date", "totals", "orders"}`, where `totals` is that
+    day's `orders`, `totalQuantity` and `totalValue` summed over the whole day,
+    not over the page. A `companyKey` in the query changes nothing, so a shop
+    user can never read another company.
   - **The shared `BILL_TOKEN`** gets the tenant read: the full order objects
     with their lines and totals, in the envelope below. **The token can read any
     company's orders if it names that company's key** - it is a partner secret,
@@ -141,10 +143,17 @@ next number.
 
   Each order carries exactly what `GET /api/orders/{id}` returns: `id`,
   `orderNumber`, `clientRef`, `customer` (name, phone, address1-3, state,
-  pincode), `bill` (status, number, amount), `items` (barcode, quantity, rate,
-  value), `totals` (itemCount, totalQuantity, totalValue), `createdBy`,
+  pincode, gstin), `bill` (status, number, amount), `items` (barcode, quantity,
+  rate, value), `totals` (itemCount, totalQuantity, totalValue), `createdBy`,
   `createdAt`, `updatedAt`. Amounts are strings with two decimals and times are
   UTC RFC3339.
+
+  `customer.gstin` is the customer's GST number, fifteen characters in capitals,
+  or the empty string for a customer who is not registered. It is optional
+  everywhere; when it is sent it has to look like a GSTIN
+  (`22AAAAA0000A1Z5`), and a body that does not is a 400 `INVALID_CUSTOMER`.
+  Everything a customer is sent in `POST /api/orders`, `PUT /api/orders/{id}`
+  and `PATCH /api/orders/{id}/customer` alike.
 
   A company key nobody has, and a filter that matches nothing, are both
   `200 {"orders": [], "total": 0, ...}`: this route never says whether a company

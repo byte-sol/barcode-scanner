@@ -26,7 +26,8 @@ interface Loaded {
   key: string
   orders: OrderRow[]
   count: number
-  totalValue: string | null
+  totalQuantity: number
+  totalValue: string
 }
 
 // The shop's day as a ledger: one line per order, newest first, the number in
@@ -69,21 +70,25 @@ export function Home({
   const error = failure?.key === key ? failure.message : ''
   const orders = loaded?.key === key ? loaded.orders : []
   const count = loaded?.key === key ? loaded.count : 0
-  const totalValue = loaded?.key === key ? loaded.totalValue : null
+  const totalQuantity = loaded?.key === key ? loaded.totalQuantity : 0
+  const totalValue = loaded?.key === key ? loaded.totalValue : '0.00'
 
   useEffect(() => {
     let live = true
     // An admin sees the whole shop a page at a time; a user sees only what they
-    // took, and the API sends that day's own count and value with it.
+    // took. Both answers carry the day's own count, quantity and value, so the
+    // strip under the date is the same for either of them.
     const request = isAdmin
       ? api.adminOrders(date, 1, PAGE_SIZE).then((page) => ({
           orders: page.orders,
           count: page.total,
-          totalValue: null,
+          totalQuantity: page.totals.totalQuantity,
+          totalValue: page.totals.totalValue,
         }))
       : api.dayOrders(date).then((day) => ({
           orders: day.orders,
           count: day.totals.orders,
+          totalQuantity: day.totals.totalQuantity,
           totalValue: day.totals.totalValue,
         }))
     request
@@ -109,7 +114,13 @@ export function Home({
       const page = await api.adminOrders(date, next, PAGE_SIZE)
       setLoaded((current) =>
         current && current.key === key
-          ? { ...current, orders: [...current.orders, ...page.orders], count: page.total }
+          ? {
+              ...current,
+              orders: [...current.orders, ...page.orders],
+              count: page.total,
+              totalQuantity: page.totals.totalQuantity,
+              totalValue: page.totals.totalValue,
+            }
           : current,
       )
       setMore({ key, busy: false, error: '' })
@@ -175,12 +186,10 @@ export function Home({
           ) : (
             <>
               <span className="num text-surface">{count}</span> {count === 1 ? 'order' : 'orders'}
-              {totalValue === null ? null : (
-                <>
-                  {' · '}
-                  <span className="num text-surface">{money(totalValue)}</span>
-                </>
-              )}
+              {' · '}
+              <span className="num text-surface">{totalQuantity}</span> {totalQuantity === 1 ? 'item' : 'items'}
+              {' · '}
+              <span className="num text-surface">{money(totalValue)}</span>
             </>
           )}
         </p>

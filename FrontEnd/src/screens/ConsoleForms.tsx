@@ -316,6 +316,7 @@ export function CreateOrderSheet({ onClose, onDone }: { onClose: () => void; onD
           address3: '',
           state: state.trim(),
           pincode: pincode.trim(),
+          gstin: '',
         },
         items: items.map((line) => ({
           barcode: line.barcode.trim(),

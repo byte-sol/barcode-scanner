@@ -24,6 +24,9 @@ export interface Customer {
   address3: string
   state: string
   pincode: string
+  // A customer's GSTIN, fifteen characters, or blank for one who is not
+  // registered. The API checks the shape and stores it in capitals.
+  gstin: string
 }
 
 export interface Totals {
@@ -68,15 +71,22 @@ export interface OrderDetail {
   updatedAt: string
 }
 
+export interface DayTotals {
+  orders: number
+  totalQuantity: number
+  totalValue: string
+}
+
 export interface DayOrders {
   date: string
-  totals: { orders: number; totalValue: string }
+  totals: DayTotals
   orders: OrderRow[]
 }
 
 // One page of the shop's whole order book. `total` counts every order in the
 // range, not just this page.
 export interface AdminOrdersPage {
+  totals: DayTotals
   page: number
   pageSize: number
   total: number

@@ -38,6 +38,7 @@ type customerJSON struct {
 	Address3 string `json:"address3"`
 	State    string `json:"state"`
 	Pincode  string `json:"pincode"`
+	GSTIN    string `json:"gstin"`
 }
 
 type itemInput struct {

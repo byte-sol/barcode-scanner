@@ -24,8 +24,10 @@ import {
 // How long the last-added strip stays under the camera before it goes away.
 const STRIP_MS = 6000
 
-// The camera the assistant picked, kept for the tab so walking between the
-// customer, the scan screen and the list does not put it back on the default.
+// The camera the assistant picked, kept on the device so walking between the
+// customer, the scan screen and the list, or starting a new order tomorrow, does
+// not put it back on the default. A phone's wide lens reads a barcode that its
+// normal lens cannot, and picking it again on every order is a nuisance.
 const CAMERA_KEY = 'pos.camera.v1'
 
 // A line while it is being filled in a popup. Quantity and rate stay as the
@@ -49,6 +51,7 @@ export function ScanStep({
   onBack,
   onEditCustomer,
   onSaved,
+  onItems,
 }: {
   customer: Customer
   clientRef: string
@@ -57,6 +60,7 @@ export function ScanStep({
   onBack: (items: DraftItem[]) => void
   onEditCustomer: (items: DraftItem[]) => void
   onSaved: (orderNumber: number) => void
+  onItems: (count: number) => void
 }) {
   const [items, setItems] = useState<DraftItem[]>(initialItems)
   const [barcode, setBarcode] = useState('')
@@ -69,7 +73,7 @@ export function ScanStep({
   const [saveError, setSaveError] = useState('')
   const [lastAdded, setLastAdded] = useState<{ code: string; at: number } | null>(null)
   const [cameras, setCameras] = useState<CameraDevice[]>([])
-  const [cameraId, setCameraId] = useState(() => sessionStorage.getItem(CAMERA_KEY) ?? '')
+  const [cameraId, setCameraId] = useState(() => localStorage.getItem(CAMERA_KEY) ?? '')
   const [choosingCamera, setChoosingCamera] = useState(false)
   const lastScan = useRef({ code: '', at: 0 })
 
@@ -78,6 +82,11 @@ export function ScanStep({
     if (orderId) return
     saveDraft({ clientRef, customer, items })
   }, [clientRef, customer, items, orderId])
+
+  // How many lines are on the order, so going back can ask before it drops them.
+  useEffect(() => {
+    onItems(items.length)
+  }, [items.length, onItems])
 
   // The strip is a receipt, not a panel: it says what just went in and then
   // gets out of the way.
@@ -105,6 +114,9 @@ export function ScanStep({
   )
   const canSave = items.length > 0 && !broken && !saving
   const lastAddedItem = lastAdded ? items.find((item) => item.barcode === lastAdded.code) : undefined
+  // The line the duplicate sheet is about, so it can say what that line is
+  // already at instead of only how many.
+  const duplicateItem = duplicate ? items.find((item) => item.barcode === duplicate.barcode) : undefined
 
   // Opening a line in the edit popup, on the value that was tapped.
   function openLine(item: DraftItem, index: number, focus?: LineField) {
@@ -221,7 +233,7 @@ export function ScanStep({
 
   function chooseCamera(id: string) {
     setCameraId(id)
-    sessionStorage.setItem(CAMERA_KEY, id)
+    localStorage.setItem(CAMERA_KEY, id)
     setChoosingCamera(false)
   }
 
@@ -494,6 +506,18 @@ export function ScanStep({
         <p className="mt-2 text-meta text-ink">
           <span className="num">{duplicate?.barcode}</span> is already in this order. Change how many, or cancel.
         </p>
+        {duplicateItem ? (
+          <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 border-y border-line py-2 text-meta">
+            <dt className="text-label text-muted">In the order</dt>
+            <dd className="num">{duplicateItem.quantity}</dd>
+            <dt className="text-label text-muted">Rate</dt>
+            <dd className="num">{money(Number(duplicateItem.rate) || 0)}</dd>
+            <dt className="text-label text-muted">Line total</dt>
+            <dd className="num">
+              {money((Number(duplicateItem.quantity) || 0) * (Number(duplicateItem.rate) || 0))}
+            </dd>
+          </dl>
+        ) : null}
         <div className="mt-4">
           <QuantityField
             label="Quantity"

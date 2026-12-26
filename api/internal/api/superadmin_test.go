@@ -157,11 +157,11 @@ func TestCompanyKeyKeepsItsCase(t *testing.T) {
 	}
 
 	// The read side is just as strict.
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHARMA", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders?companyKey=SHARMA", billingHeader(), nil)
 	if status != http.StatusOK || body["total"] != float64(0) {
 		t.Fatalf("SHARMA read %d %v", status, body)
 	}
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders?companyKey=sharma", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders?companyKey=sharma", billingHeader(), nil)
 	if status != http.StatusOK || body["total"] != float64(1) {
 		t.Fatalf("sharma read %d %v", status, body)
 	}

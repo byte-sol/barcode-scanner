@@ -59,7 +59,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/password", s.authed(s.handleChangePassword))
 
 	mux.HandleFunc("POST /api/orders", s.authed(s.handleCreateOrder))
-	mux.HandleFunc("GET /api/orders", s.authed(s.handleListOrders))
+	// One read route, two callers: a signed-in shop user, or the shop's billing
+	// software holding the shared token. The handler decides which.
+	mux.HandleFunc("GET /api/orders", s.handleOrdersRead)
 	mux.HandleFunc("GET /api/orders/{id}", s.authed(s.handleGetOrder))
 	mux.HandleFunc("PUT /api/orders/{id}", s.authed(s.handleUpdateOrder))
 	mux.HandleFunc("DELETE /api/orders/{id}", s.authed(s.handleDeleteOrder))
@@ -71,7 +73,6 @@ func (s *Server) Handler() http.Handler {
 
 	// The billing partner's read-only namespace: the shared bill token, one
 	// company per call, never a login.
-	mux.HandleFunc("GET /api/billing/orders", s.handleBillingOrders)
 
 	mux.HandleFunc("GET /api/admin/orders", s.authed(s.handleAdminOrders))
 	mux.HandleFunc("GET /api/admin/users", s.authed(s.handleAdminListUsers))

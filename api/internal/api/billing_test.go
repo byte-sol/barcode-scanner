@@ -25,8 +25,10 @@ func newOrder(t *testing.T, token, seed, name, phone string) float64 {
 	return created["orderNumber"].(float64)
 }
 
-// The partner's namespace takes the shared secret, never a login.
-func TestBillingOrdersNeedTheSharedToken(t *testing.T) {
+// The tenant read needs the shared secret. A wrong one is a 401, and no
+// Authorization header at all is a 401 too - never an anonymous read. A real
+// login is not a shared secret either, so it gets the app's own list instead.
+func TestTheTenantReadNeedsTheSharedToken(t *testing.T) {
 	reset(t)
 	createCompany(t, "SHOP000001", "Sharma Kirana")
 	createUser(t, "SHOP000001", "ravi", "password123", "user")
@@ -36,13 +38,22 @@ func TestBillingOrdersNeedTheSharedToken(t *testing.T) {
 	for _, headers := range []map[string]string{
 		nil,
 		{"Authorization": "Bearer not-the-token"},
-		{"Authorization": "Bearer " + token},
 	} {
-		status, body := callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000001", headers, nil)
+		status, body := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001", headers, nil)
 		if status != http.StatusUnauthorized {
 			t.Fatalf("headers %v: got %d %v, wanted 401", headers, status, body)
 		}
+	}
 
+	// A login reaches the route too, but as the app: its own company's light
+	// list, not the tenant envelope the shared token gets.
+	status, body := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001",
+		map[string]string{"Authorization": "Bearer " + token}, nil)
+	if status != http.StatusOK {
+		t.Fatalf("a login on the read route: %d %v", status, body)
+	}
+	if _, isTenantRead := body["total"]; isTenantRead {
+		t.Fatalf("a login got the tenant envelope: %v", body)
 	}
 }
 
@@ -63,7 +74,7 @@ func TestBillingOrdersAreScopedToOneCompany(t *testing.T) {
 		{"SHOP000001", "Anita Sharma"},
 		{"SHOP000002", "Kavita Rani"},
 	} {
-		status, body := callWith(t, http.MethodGet, "/api/billing/orders?companyKey="+pair.key, billingHeader(), nil)
+		status, body := callWith(t, http.MethodGet, "/api/orders?companyKey="+pair.key, billingHeader(), nil)
 		if status != http.StatusOK {
 			t.Fatalf("%s: %d %v", pair.key, status, body)
 		}
@@ -79,7 +90,7 @@ func TestBillingOrdersAreScopedToOneCompany(t *testing.T) {
 	}
 
 	// A key nobody has: an empty list, not an error, and not another shop's rows.
-	status, body := callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000099", billingHeader(), nil)
+	status, body := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000099", billingHeader(), nil)
 	if status != http.StatusOK || body["total"] != float64(0) || len(body["orders"].([]any)) != 0 {
 		t.Fatalf("an unknown key: %d %v", status, body)
 	}
@@ -90,7 +101,7 @@ func TestBillingOrdersAreScopedToOneCompany(t *testing.T) {
 		{"SHOP000001", "Anita Sharma"},
 		{"SHOP000002", "Kavita Rani"},
 	} {
-		status, body := callWith(t, http.MethodGet, "/api/billing/orders?orderNumber=1&companyKey="+pair.key, billingHeader(), nil)
+		status, body := callWith(t, http.MethodGet, "/api/orders?orderNumber=1&companyKey="+pair.key, billingHeader(), nil)
 		if status != http.StatusOK || body["total"] != float64(1) {
 			t.Fatalf("%s order 1: %d %v", pair.key, status, body)
 		}
@@ -101,7 +112,7 @@ func TestBillingOrdersAreScopedToOneCompany(t *testing.T) {
 	}
 
 	// A number that key does not have is an empty list, not another shop's row.
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders?orderNumber=99&companyKey=SHOP000001", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders?orderNumber=99&companyKey=SHOP000001", billingHeader(), nil)
 	if status != http.StatusOK || body["total"] != float64(0) || len(body["orders"].([]any)) != 0 {
 		t.Fatalf("an unknown number: %d %v", status, body)
 	}
@@ -137,7 +148,7 @@ func TestBillingOrdersFilters(t *testing.T) {
 
 	list := func(query string) map[string]any {
 		t.Helper()
-		status, body := callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000001"+query, billingHeader(), nil)
+		status, body := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001"+query, billingHeader(), nil)
 		if status != http.StatusOK {
 			t.Fatalf("%s: %d %v", query, status, body)
 		}
@@ -192,12 +203,12 @@ func TestBillingOrdersFilters(t *testing.T) {
 		{"&date=25-12-2026", "INVALID_DATE"},
 		{"&orderNumber=zero", "INVALID_ORDER_NUMBER"},
 	} {
-		status, body := callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000001"+c.query, billingHeader(), nil)
+		status, body := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001"+c.query, billingHeader(), nil)
 		if status != http.StatusBadRequest || errorCode(body) != c.code {
 			t.Fatalf("%s: %d %v", c.query, status, body)
 		}
 	}
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders", billingHeader(), nil)
 	if status != http.StatusBadRequest || errorCode(body) != "INVALID_COMPANY_KEY" {
 		t.Fatalf("no company key: %d %v", status, body)
 	}
@@ -213,7 +224,7 @@ func TestBillingOrdersPage(t *testing.T) {
 		newOrder(t, token, fmt.Sprintf("page%02d", at), fmt.Sprintf("Customer %d", at), "98765 43210")
 	}
 
-	status, body := callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000001&pageSize=2", billingHeader(), nil)
+	status, body := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001&pageSize=2", billingHeader(), nil)
 	if status != http.StatusOK {
 		t.Fatalf("page one: %d %v", status, body)
 	}
@@ -231,19 +242,19 @@ func TestBillingOrdersPage(t *testing.T) {
 	}
 
 	// The last page holds the remainder and still reports the whole count.
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000001&page=3&pageSize=2", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001&page=3&pageSize=2", billingHeader(), nil)
 	if status != http.StatusOK || body["total"] != float64(5) || len(body["orders"].([]any)) != 1 {
 		t.Fatalf("page three: %d %v", status, body)
 	}
 
 	// A page beyond the end is an empty list, not an error.
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000001&page=9&pageSize=2", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001&page=9&pageSize=2", billingHeader(), nil)
 	if status != http.StatusOK || len(body["orders"].([]any)) != 0 || body["total"] != float64(5) {
 		t.Fatalf("past the end: %d %v", status, body)
 	}
 
 	// The ceiling is 200 a page.
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders?companyKey=SHOP000001&pageSize=500", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001&pageSize=500", billingHeader(), nil)
 	if status != http.StatusOK || body["pageSize"] != float64(200) {
 		t.Fatalf("a page size over the ceiling: %d %v", status, body)
 	}
@@ -266,7 +277,7 @@ func TestBillingOrderDetailByNumber(t *testing.T) {
 	}
 
 	status, listed := callWith(t, http.MethodGet,
-		fmt.Sprintf("/api/billing/orders?companyKey=SHOP000001&orderNumber=%d", int64(number)), billingHeader(), nil)
+		fmt.Sprintf("/api/orders?companyKey=SHOP000001&orderNumber=%d", int64(number)), billingHeader(), nil)
 	if status != http.StatusOK || listed["total"] != float64(1) {
 		t.Fatalf("single: %d %v", status, listed)
 	}
@@ -300,8 +311,73 @@ func TestBillingOrderDetailByNumber(t *testing.T) {
 
 	// A missing company key is refused; the number filter itself is covered with
 	// the other filters.
-	status, body = callWith(t, http.MethodGet, "/api/billing/orders", billingHeader(), nil)
+	status, body = callWith(t, http.MethodGet, "/api/orders", billingHeader(), nil)
 	if status != http.StatusBadRequest || errorCode(body) != "INVALID_COMPANY_KEY" {
 		t.Fatalf("no company key: %d %v", status, body)
+	}
+}
+
+// One read route, two callers. The shared token names the company and gets the
+// full orders, lines and totals included; a signed-in user gets their own
+// company's light list and cannot reach another company whatever the query says.
+func TestOneOrderReadRouteTwoCallers(t *testing.T) {
+	reset(t)
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createCompany(t, "SHOP000002", "Verma Traders")
+	createUser(t, "SHOP000001", "ravi", "password123", "admin")
+	createUser(t, "SHOP000002", "neha", "password123", "admin")
+	ravi := login(t, "ravi", "password123")
+	neha := login(t, "neha", "password123")
+
+	raviOrder := newOrder(t, ravi, "read01", "Anita Sharma", "98765 43210")
+	nehaOrder := newOrder(t, neha, "read02", "Kavita Rani", "98123 45678")
+
+	status, body := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000002", billingHeader(), nil)
+	if status != http.StatusOK {
+		t.Fatalf("the shared token could not read: %d %v", status, body)
+	}
+	if body["total"] != float64(1) || body["page"] != float64(1) || body["pageSize"] != float64(50) {
+		t.Fatalf("the envelope changed: %v", body)
+	}
+	orders, _ := body["orders"].([]any)
+	if len(orders) != 1 {
+		t.Fatalf("wanted one order: %v", body)
+	}
+	first, _ := orders[0].(map[string]any)
+	if first["orderNumber"] != nehaOrder {
+		t.Fatalf("read the wrong company's order: %v", first)
+	}
+	if items, _ := first["items"].([]any); len(items) != 1 {
+		t.Fatalf("the lines are missing: %v", first)
+	}
+
+	if status, body := callWith(t, http.MethodGet, "/api/orders", billingHeader(), nil); status != http.StatusBadRequest || errorCode(body) != "INVALID_COMPANY_KEY" {
+		t.Fatalf("no companyKey: %d %v", status, body)
+	}
+	if status, _ := callWith(t, http.MethodGet, "/api/orders?companyKey=SHOP000001",
+		map[string]string{"Authorization": "Bearer wrong-token"}, nil); status != http.StatusUnauthorized {
+		t.Fatalf("a wrong token: %d", status)
+	}
+	if status, _ := call(t, http.MethodGet, "/api/orders?companyKey=SHOP000001", "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", status)
+	}
+
+	status, body = call(t, http.MethodGet, "/api/orders?companyKey=SHOP000002", ravi, nil)
+	if status != http.StatusOK {
+		t.Fatalf("the app's own list: %d %v", status, body)
+	}
+	if _, isBilling := body["total"]; isBilling {
+		t.Fatalf("the app's list took the billing envelope: %v", body)
+	}
+	orders, _ = body["orders"].([]any)
+	if len(orders) != 1 {
+		t.Fatalf("wanted one order for ravi: %v", body)
+	}
+	first, _ = orders[0].(map[string]any)
+	if first["orderNumber"] != raviOrder {
+		t.Fatalf("ravi read another company's order: %v", first)
+	}
+	if _, hasItems := first["items"]; hasItems {
+		t.Fatalf("the light list carries lines now: %v", first)
 	}
 }

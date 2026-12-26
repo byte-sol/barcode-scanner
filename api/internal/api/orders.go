@@ -336,6 +336,23 @@ func isUUID(s string) bool {
 
 // handleListOrders is the shop home list: the caller's own orders for one IST
 // day, newest first.
+// handleOrdersRead is the one read route for orders. Two kinds of caller arrive
+// here and they are answered differently:
+//
+//   - the shop's billing software, holding the shared BILL_TOKEN instead of a
+//     login. It names the company in companyKey and gets the full orders, lines
+//     and totals included, filtered the way it always was. The token can read
+//     any company whose key it names.
+//   - a signed-in shop user, whose company comes from their own row and who can
+//     never read another company, whatever the query string says.
+func (s *Server) handleOrdersRead(w http.ResponseWriter, r *http.Request) {
+	if s.billTokenMatches(r.Header.Get("Authorization")) {
+		s.handleBillingOrders(w, r)
+		return
+	}
+	s.authed(s.handleListOrders)(w, r)
+}
+
 func (s *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
 	acct, ok := s.requireCompany(w, r)
 	if !ok {

@@ -18,7 +18,7 @@ import (
 // the only route in this namespace: orderNumber narrows it to one order, so
 // there is no second shape to keep in step.
 //
-//	GET /api/billing/orders?companyKey=SHOP000001&date=2026-12-25
+//	GET /api/orders?companyKey=SHOP000001&date=2026-12-25  (with the bill token)
 func (s *Server) handleBillingOrders(w http.ResponseWriter, r *http.Request) {
 	if !s.billTokenMatches(r.Header.Get("Authorization")) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or wrong bill token")

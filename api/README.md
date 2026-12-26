@@ -104,13 +104,21 @@ next number.
   endpoint never confirms that another shop's order exists. The id route
   `PUT /api/orders/{id}/bill` keeps its bearer token unchanged.
 
-- **The billing partner reads orders under the same secret, in its own
-  namespace.** `GET /api/billing/orders` is the only read route; there is no
-  single-order route, because `orderNumber` already narrows the list to one.
+- **One read route, two callers.** `GET /api/orders` answers both the app and
+  the billing partner, and which one you get depends only on what you present:
+
+  - **A user's JWT** gets exactly what it always got: that user's own company,
+    the light row list, `{"date", "totals", "orders"}`. A `companyKey` in the
+    query changes nothing, so a shop user can never read another company.
+  - **The shared `BILL_TOKEN`** gets the tenant read: the full order objects
+    with their lines and totals, in the envelope below. **The token can read any
+    company's orders if it names that company's key** - it is a partner secret,
+    not a login, and it is the only thing standing between the partner and every
+    tenant's data.
 
   ```sh
   curl -H "Authorization: Bearer $BILL_TOKEN" \
-    "https://pos.example.com/api/billing/orders?companyKey=SHOP000001&date=2026-12-25"
+    "https://pos.example.com/api/orders?companyKey=SHOP000001&date=2026-12-25"
   ```
 
   | parameter | meaning |

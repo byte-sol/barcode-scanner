@@ -171,7 +171,7 @@ function StateField({ value, onChange }: { value: string; onChange: (state: stri
   const unmatched = value.trim() !== '' && matches.length === 0
 
   return (
-    <div className="relative">
+    <div>
       <TextInput
         value={value}
         onChange={(event) => {
@@ -195,8 +195,10 @@ function StateField({ value, onChange }: { value: string; onChange: (state: stri
         aria-autocomplete="list"
       />
 
+      {/* The list sits in the flow, not over it: a list floating over the PIN
+          code field below reads as that field being cut in half. */}
       {open && !exact && matches.length > 0 ? (
-        <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-md border border-line bg-surface shadow-lg">
+        <ul className="mt-1 max-h-56 w-full overflow-y-auto rounded-md border border-line bg-surface">
           {matches.slice(0, 8).map((state) => (
             <li key={state}>
               {/* onPointerDown, so the tap lands before the field loses focus. */}

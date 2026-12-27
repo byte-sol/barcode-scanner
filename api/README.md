@@ -201,6 +201,12 @@ beside it, `2026-12-26 00:49:42 IST`, and a day picked in its date filter runs
 midnight to midnight IST, the same as the shop's own lists. Those columns are
 generated, so the format never travels back in an edit.
 
+Its `q` search box matches every column of the table, not only the text ones: an
+id, an order number, a boolean or a timestamp is matched as the text it is shown
+as, case-insensitively and with a typed `%` or `_` taken literally. A timestamp
+is therefore searchable as the shop's day, `2026-12-26`, and not as the UTC
+instant behind it.
+
 ## Where this differs from the build spec
 
 The spec is the approved document; these are the eight decisions it left open,

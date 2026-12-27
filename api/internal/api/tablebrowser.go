@@ -157,23 +157,28 @@ func (s *Server) tableInfo(name string) (tableInfo, bool) {
 // in it, the same zone the order days are cut in.
 const shopZoneSQL = "'Asia/Kolkata'"
 
-// selectList reads every cell as text. Postgres does the formatting, so the
-// browser shows exactly what is stored, and a cell typed back in is cast to the
-// column's own type on the way in.
+// shownAs is the text a column is read as, and searched as. Postgres does the
+// formatting, so the browser shows exactly what is stored, and a cell typed back
+// in is cast to the column's own type on the way in.
 //
 // A timestamp with time zone is the one exception: it is shown as the shop's
 // wall clock with the zone beside it, so the console reads like the shop's
 // screens and not like a server in UTC. Those columns are generated and cannot
 // be typed in or typed over, so no value ever travels back through this format.
+// The search box matches the same string, so a timestamp is found the way it is
+// read.
+func shownAs(c columnInfo) string {
+	if c.Type == "timestamp with time zone" {
+		return "to_char(" + quoteIdent(c.Name) + " AT TIME ZONE " + shopZoneSQL +
+			", 'YYYY-MM-DD HH24:MI:SS') || ' IST'"
+	}
+	return quoteIdent(c.Name) + "::text"
+}
+
 func selectList(t tableInfo) string {
 	parts := make([]string, len(t.Columns))
 	for i, c := range t.Columns {
-		if c.Type == "timestamp with time zone" {
-			parts[i] = "to_char(" + quoteIdent(c.Name) + " AT TIME ZONE " + shopZoneSQL +
-				", 'YYYY-MM-DD HH24:MI:SS') || ' IST' AS " + quoteIdent(c.Name)
-			continue
-		}
-		parts[i] = quoteIdent(c.Name) + "::text AS " + quoteIdent(c.Name)
+		parts[i] = shownAs(c) + " AS " + quoteIdent(c.Name)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -199,13 +204,15 @@ func (s *Server) handleBrowseTable(w http.ResponseWriter, r *http.Request) {
 
 	args := []any{}
 	conditions := []string{}
+	// The search box matches every column, not only the text ones: an id, an
+	// order number or a timestamp is exactly what a superadmin pastes in. Each
+	// column is matched as the text it is shown as, case-insensitively, and a
+	// typed % or _ stays a literal character.
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		var like []string
+		like := make([]string, 0, len(table.Columns))
 		for _, c := range table.Columns {
-			if c.Type == "text" || c.Type == "character varying" {
-				args = append(args, "%"+likeEscape(q)+"%")
-				like = append(like, quoteIdent(c.Name)+`::text ILIKE $`+strconv.Itoa(len(args))+` ESCAPE '\'`)
-			}
+			args = append(args, "%"+likeEscape(q)+"%")
+			like = append(like, shownAs(c)+` ILIKE $`+strconv.Itoa(len(args))+` ESCAPE '\'`)
 		}
 		if len(like) > 0 {
 			conditions = append(conditions, "("+strings.Join(like, " OR ")+")")

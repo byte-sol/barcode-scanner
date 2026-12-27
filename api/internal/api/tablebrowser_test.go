@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 )
 
@@ -55,5 +56,90 @@ func TestTableBrowserShowsTimestampsInShopTime(t *testing.T) {
 	}
 	if got := kept("2026-12-25"); got != 0 {
 		t.Fatalf("the shop's 25th kept %d rows, wanted 0", got)
+	}
+}
+
+// The search box matches every column, not only the text ones. An id, an order
+// number, a company key and a timestamp are all things a superadmin pastes in,
+// and a timestamp is matched the way the grid shows it, in the shop's time.
+func TestTableBrowserSearchMatchesEveryColumn(t *testing.T) {
+	reset(t)
+	createSuperadmin(t, "owner", "password123")
+	owner := login(t, "owner", "password123")
+	createCompany(t, "SHOP000001", "Sharma Kirana")
+	createUser(t, "SHOP000001", "ravi", "password123", "user")
+	userToken := login(t, "ravi", "password123")
+
+	status, created := call(t, http.MethodPost, "/api/orders", userToken,
+		orderBody(uuid("search01"), "8901234567890"))
+	if status != http.StatusCreated {
+		t.Fatalf("create the order to search for: %d %v", status, created)
+	}
+	orderID, _ := created["id"].(string)
+	// A known instant, and an order number that stands out from the barcodes.
+	if _, err := testDatabase.Pool.Exec(context.Background(),
+		`UPDATE orders SET created_at = '2026-12-25T19:19:42Z', order_number = 777 WHERE id = $1`,
+		orderID); err != nil {
+		t.Fatalf("set the order's instant: %v", err)
+	}
+
+	// A second order, so a hit has to be the right row and not just any row.
+	status, second := call(t, http.MethodPost, "/api/orders", userToken,
+		orderBody(uuid("search02"), "8901234567891"))
+	if status != http.StatusCreated {
+		t.Fatalf("create the second order: %d %v", status, second)
+	}
+	secondID, _ := second["id"].(string)
+
+	search := func(table, q string) []any {
+		t.Helper()
+		status, body := call(t, http.MethodGet,
+			"/api/superadmin/tables/"+table+"?q="+url.QueryEscape(q), owner, nil)
+		if status != http.StatusOK {
+			t.Fatalf("search %s for %q: %d %v", table, q, status, body)
+		}
+		rows, _ := body["rows"].([]any)
+		return rows
+	}
+	ids := func(rows []any) []string {
+		found := make([]string, 0, len(rows))
+		for _, row := range rows {
+			record, _ := row.(map[string]any)
+			id, _ := record["id"].(string)
+			found = append(found, id)
+		}
+		return found
+	}
+
+	// By the order's uuid: the case that started this.
+	if got := ids(search("orders", orderID)); len(got) != 1 || got[0] != orderID {
+		t.Fatalf("searching the order's uuid found %v, wanted just %s", got, orderID)
+	}
+	// And it is that row, not the other one.
+	if got := ids(search("orders", secondID)); len(got) != 1 || got[0] != secondID {
+		t.Fatalf("searching the second order's uuid found %v, wanted just %s", got, secondID)
+	}
+	// By a company's key, which is a varchar column.
+	if rows := search("companies", "SHOP000001"); len(rows) != 1 {
+		t.Fatalf("searching the company key found %d rows, wanted 1", len(rows))
+	}
+	// By the order number, which is a number column.
+	if got := ids(search("orders", "777")); len(got) != 1 || got[0] != orderID {
+		t.Fatalf("searching the order number found %v, wanted just %s", got, orderID)
+	}
+	// By the day the grid shows, which is the shop's day and not the UTC one.
+	if got := ids(search("orders", "2026-12-26")); len(got) != 1 || got[0] != orderID {
+		t.Fatalf("searching the shop's day found %v, wanted just %s", got, orderID)
+	}
+	if got := search("orders", "2026-12-25"); len(got) != 0 {
+		t.Fatalf("the UTC date found %d rows, wanted none: %v", len(got), ids(got))
+	}
+	// A typed wildcard is a character, not a pattern.
+	if got := search("orders", "%"); len(got) != 0 {
+		t.Fatalf("a %% matched %d rows, wanted none", len(got))
+	}
+	// And nothing matches nothing.
+	if got := search("orders", "nothing-is-this"); len(got) != 0 {
+		t.Fatalf("a word that is nowhere matched %d rows", len(got))
 	}
 }

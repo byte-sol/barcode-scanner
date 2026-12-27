@@ -104,6 +104,9 @@ next number.
   endpoint never confirms that another shop's order exists. The id route
   `PUT /api/orders/{id}/bill` keeps its bearer token unchanged.
 
+  A full write-up of the two endpoints for the billing software, filter by
+  filter and code by code, is in [`docs/billing-api.md`](../docs/billing-api.md).
+
 - **One read route, two callers.** `GET /api/orders` answers both the app and
   the billing partner, and which one you get depends only on what you present:
 

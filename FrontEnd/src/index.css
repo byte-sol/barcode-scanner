@@ -1,8 +1,10 @@
 @import "tailwindcss";
 
-/* Two faces, self-hosted and subset to the characters this app can show.
-   Archivo sets headings and every figure, Plex Sans sets the rest. Both are
-   swapped in, and only the two faces the first screen needs are preloaded. */
+/* Three faces, self-hosted and subset to the characters this app can show.
+   Archivo sets headings and every figure, Plex Sans sets the rest, and Sora
+   Bold sets one line only: the shop's name at the foot of the sign-in page.
+   All are swapped in, and only the two faces the first screen needs are
+   preloaded; Sora is fetched when the sign-in page asks for it. */
 @font-face {
   font-family: "Archivo";
   src: url("/fonts/archivo-400.woff2") format("woff2");
@@ -43,6 +45,26 @@
   font-display: swap;
 }
 
+/* One weight, latin only: the wordmark under the sign-in form. Nothing else in
+   the app uses it. */
+@font-face {
+  font-family: "Sora";
+  src: url("/fonts/sora-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* The shop's name on the sign-in page: a wordmark, not a footnote, and still
+   quieter than the form above it. */
+.wordmark {
+  font-family: "Sora", var(--font-display);
+  font-weight: 700;
+  font-size: 1.1875rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
 /* Six neutral tokens and three state colours. Nothing else is allowed to carry
    a value: a colour that is not one of these does not exist in the app. The
    accent is the one colour the app is allowed to be: it paints the header, the
@@ -78,6 +100,27 @@
   --text-figure: 1.75rem;
   --text-figure--line-height: 1.1;
   --text-figure--letter-spacing: -0.02em;
+}
+
+/* The sign-in page's background: graph paper, not a texture. Four layers of one
+   static background-image, painted in this order: a paper wash on top that fades
+   the whole thing out towards the edges, a dot on every intersection, and a 1px
+   line across and down every 24px. The dot is drawn as a quarter circle in each
+   corner of its tile, so four tiles make one whole dot exactly where two lines
+   cross, and it is three times the strength of the lines so the grid reads as
+   dots on a rule rather than as a net. No canvas, no JavaScript, no animation,
+   nothing to load. */
+.dot-grid {
+  background-image:
+    radial-gradient(circle at 50% 28%, transparent 0%, var(--color-paper) 74%),
+    radial-gradient(circle at 0 0, rgba(11, 91, 70, 0.3) 1.2px, transparent 1.7px),
+    linear-gradient(to right, rgba(11, 91, 70, 0.1) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 91, 70, 0.1) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    24px 24px,
+    24px 24px,
+    24px 24px;
 }
 
 /* Every number in the app goes through this: totals, quantities, order

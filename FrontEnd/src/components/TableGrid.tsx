@@ -1,3 +1,4 @@
+import { Pencil, Trash2 } from 'lucide-react'
 import type { ColumnInfo, Row, TableInfo } from '../api'
 
 // The superadmin's table browser on a laptop, where there is width for a real
@@ -83,15 +84,17 @@ export function TableGrid({
                   <button
                     type="button"
                     onClick={() => onEdit(row)}
-                    className="h-8 rounded px-2 text-meta font-medium text-muted hover:bg-line/40 hover:text-ink"
+                    className="flex h-8 items-center gap-1 rounded px-2 text-meta font-medium text-muted hover:bg-line/40 hover:text-ink"
                   >
+                    <Pencil size={14} strokeWidth={1.9} aria-hidden="true" />
                     Edit
                   </button>
                   <button
                     type="button"
                     onClick={() => onDelete(row)}
-                    className="h-8 rounded px-2 text-meta font-medium text-danger/75 hover:bg-danger-soft hover:text-danger"
+                    className="flex h-8 items-center gap-1 rounded px-2 text-meta font-medium text-danger/75 hover:bg-danger-soft hover:text-danger"
                   >
+                    <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
                     Delete
                   </button>
                 </div>
@@ -104,7 +107,10 @@ export function TableGrid({
   )
 }
 
-const ACTIONS_WIDTH = 132
+// The two row actions carry a mark each now, so their column is wide enough
+// for both of them and a hair of gap: at 132 the buttons ran under the column
+// beside them.
+const ACTIONS_WIDTH = 176
 
 function numeric(column: ColumnInfo): boolean {
   return NUMERIC_TYPES.has(column.type.toLowerCase())

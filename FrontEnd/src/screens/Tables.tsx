@@ -1,4 +1,22 @@
 import { useEffect, useState } from 'react'
+import {
+  Building2,
+  Hash,
+  Inbox,
+  Package,
+  Pencil,
+  Plus,
+  ReceiptText,
+  Search,
+  SearchX,
+  ShieldCheck,
+  SlidersHorizontal,
+  Table as TableIcon,
+  Trash2,
+  UserRoundCheck,
+  Users,
+  type LucideIcon,
+} from 'lucide-react'
 import { api, errorMessage } from '../api'
 import type { ColumnInfo, Row, TableInfo } from '../api'
 import { TableGrid } from '../components/TableGrid'
@@ -26,6 +44,38 @@ import {
   TextInput,
   TopBar,
 } from '../ui'
+
+// What the sidebar calls each table, and the mark beside it. The identifiers the
+// API and the database use stay exactly what they are: this is a label, nothing
+// more, and a table added later falls back to its own name with a plain mark.
+const TABLE_LABELS: Record<string, string> = {
+  companies: 'Companies',
+  orders: 'Orders',
+  order_items: 'Order Items',
+  order_users: 'Order Creators',
+  users: 'Users',
+  counters: 'Counters',
+  superadmins: 'Platform Accounts',
+}
+
+const TABLE_ICONS: Record<string, LucideIcon> = {
+  companies: Building2,
+  orders: ReceiptText,
+  order_items: Package,
+  order_users: UserRoundCheck,
+  users: Users,
+  counters: Hash,
+  superadmins: ShieldCheck,
+}
+
+function tableLabel(name: string): string {
+  return TABLE_LABELS[name] ?? name
+}
+
+function TableMark({ name, className = '' }: { name: string; className?: string }) {
+  const Icon = TABLE_ICONS[name] ?? TableIcon
+  return <Icon size={16} strokeWidth={1.9} aria-hidden="true" className={className} />
+}
 
 // The superadmin's table browser. A phone cannot show a fourteen column grid,
 // so each row is a card: the key on top, the first few fields under it, and
@@ -265,8 +315,8 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                     : 'border-transparent text-muted hover:bg-surface hover:text-ink'
                 }`}
               >
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                <span className="num shrink-0 text-label text-muted">{item.columns.length}</span>
+                <TableMark name={item.name} className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{tableLabel(item.name)}</span>
               </button>
             )
           })}
@@ -281,7 +331,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
       <div className="flex min-h-dvh w-full min-w-0 flex-col lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-hidden">
         <div className="lg:hidden">
           <TopBar
-            title={info ? info.name : 'Tables'}
+            title={info ? tableLabel(info.name) : 'Tables'}
             subtitle={loading ? 'Superadmin' : `Superadmin · ${total} ${total === 1 ? 'row' : 'rows'}`}
             onMenu={() => setMenuOpen(true)}
             action={
@@ -294,12 +344,22 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
           />
 
           <div className="border-b border-line px-4 pt-3 pb-3">
-            <TextInput
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search this table"
-              autoCapitalize="none"
-            />
+            <span className="relative block">
+              <Search
+                size={16}
+                strokeWidth={1.9}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+              />
+              <TextInput
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search this table"
+                autoCapitalize="none"
+                aria-label="Search this table"
+                className="pl-10"
+              />
+            </span>
             <p className="mt-2 text-label text-muted">
               <span className="num">{total}</span> {total === 1 ? 'row' : 'rows'}
               {hidden > 0 ? (
@@ -317,7 +377,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             is not per row. */}
         <header className="hidden items-center gap-3 border-b border-line px-4 py-3 lg:flex">
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[1.0625rem] leading-tight">{info ? info.name : 'Tables'}</h2>
+            <h2 className="truncate text-[1.0625rem] leading-tight">{info ? tableLabel(info.name) : 'Tables'}</h2>
             <p className="mt-0.5 truncate text-label text-muted">
               {loading ? (
                 'Loading…'
@@ -336,12 +396,22 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             </p>
           </div>
           <div className="w-72 shrink-0">
-            <TextInput
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search this table"
-              autoCapitalize="none"
-            />
+            <span className="relative block">
+              <Search
+                size={16}
+                strokeWidth={1.9}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+              />
+              <TextInput
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search this table"
+                autoCapitalize="none"
+                aria-label="Search this table"
+                className="pl-10"
+              />
+            </span>
           </div>
           <button
             type="button"
@@ -356,7 +426,10 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             disabled={!info || (info ? !createFormFor(info.name) && !canAddRaw(info.name) : true)}
             className="h-12 shrink-0 rounded-md bg-accent px-4 text-meta font-semibold text-surface active:bg-ink disabled:bg-line disabled:text-muted"
           >
-            {info && createFormFor(info.name) ? createFormFor(info.name)!.label : 'Add row'}
+            <span className="flex items-center gap-1.5">
+              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+              {info && createFormFor(info.name) ? createFormFor(info.name)!.label : 'Add row'}
+            </span>
           </button>
         </header>
 
@@ -380,9 +453,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             {loading && !error ? (
               <Loading />
             ) : rows.length === 0 ? (
-              <p className="px-4 py-10 text-meta text-muted">
-                {filterCount > 0 || query ? 'No rows match this search and filter.' : 'Nothing in this table.'}
-              </p>
+              <EmptyTable searching={filterCount > 0 || query !== ''} />
             ) : (
               <>
                 <ul className="mt-3 divide-y divide-line border-y border-line bg-surface">
@@ -429,9 +500,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
             ) : null}
             {loading && !error ? <Loading /> : null}
             {!error && !loading && rows.length === 0 ? (
-              <p className="px-4 py-10 text-meta text-muted">
-                {filterCount > 0 || query ? 'No rows match this search and filter.' : 'Nothing in this table.'}
-              </p>
+              <EmptyTable searching={filterCount > 0 || query !== ''} />
             ) : null}
             {!error && rows.length > 0 && info ? (
               <div className="min-h-0 flex-1 overflow-auto">
@@ -487,7 +556,10 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
               }}
               disabled={!info || (info ? !createFormFor(info.name) && !canAddRaw(info.name) : true)}
             >
-              {info && createFormFor(info.name) ? createFormFor(info.name)!.label : 'Add row'}
+              <span className="flex items-center justify-center gap-1.5">
+                <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+                {info && createFormFor(info.name) ? createFormFor(info.name)!.label : 'Add row'}
+              </span>
             </PrimaryButton>
           </FooterBar>
         </div>
@@ -507,18 +579,15 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
                   aria-current={selected ? 'true' : undefined}
                   className="flex h-12 w-full items-center gap-3 text-left"
                 >
+                  <TableMark name={item.name} className="shrink-0 text-muted" />
                   <span
                     className={`min-w-0 flex-1 truncate text-[0.9375rem] ${
                       selected ? 'font-semibold text-accent' : 'text-ink'
                     }`}
                   >
-                    {item.name}
+                    {tableLabel(item.name)}
                   </span>
-                  {selected ? (
-                    <span className="shrink-0 text-label font-medium text-accent">Open</span>
-                  ) : (
-                    <span className="num shrink-0 text-label text-muted">{item.columns.length} cols</span>
-                  )}
+                  {selected ? <span className="shrink-0 text-label font-medium text-accent">Open</span> : null}
                 </button>
               </li>
             )
@@ -529,7 +598,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
       {info && editing ? (
         <RowForm
           key={`edit-${Object.values(keyOf(info, editing)).join('|')}`}
-          title={`Edit ${info.name}`}
+          title={`Edit ${tableLabel(info.name)}`}
           columns={info.columns.filter(
             (column) => column.editable && column.name !== 'password_hash' && column.name !== 'updated_at',
           )}
@@ -592,7 +661,7 @@ export function Tables({ onSignOut }: { onSignOut: () => void }) {
       {info && inserting ? (
         <RowForm
           key="insert"
-          title={`New row in ${info.name}`}
+          title={`New row in ${tableLabel(info.name)}`}
           columns={info.columns.filter((column) => column.name !== 'password_hash' && !column.generated)}
           initial={{}}
           hint="Leave a field empty to let the database use its default."
@@ -660,7 +729,7 @@ function FilterBar({
           aria-expanded={open}
           className="flex h-11 items-center gap-2 rounded-md px-2 text-meta font-medium text-ink active:bg-line/40"
         >
-          <FilterIcon />
+          <SlidersHorizontal size={16} strokeWidth={1.9} aria-hidden="true" />
           Filters
           {count > 0 ? (
             <span className="num rounded bg-accent px-1.5 text-label font-semibold text-surface">{count}</span>
@@ -789,11 +858,16 @@ function isDateType(type: string): boolean {
   return type === 'date' || type.startsWith('timestamp')
 }
 
-function FilterIcon() {
+// What a table with nothing on it says, with a mark that matches the reason.
+function EmptyTable({ searching }: { searching: boolean }) {
+  const Icon = searching ? SearchX : Inbox
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
+    <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
+      <Icon size={26} strokeWidth={1.6} aria-hidden="true" className="text-line" />
+      <p className="text-meta text-muted">
+        {searching ? 'No rows match this search and filter.' : 'Nothing in this table.'}
+      </p>
+    </div>
   )
 }
 
@@ -840,8 +914,21 @@ function RowCard({
           <p className="mt-0.5 text-label text-muted">{expanded ? 'Tap to close' : 'Tap to see every field'}</p>
         </button>
         <div className="-mr-3 flex shrink-0 gap-1">
-          <GhostButton onClick={onEdit}>Edit</GhostButton>
-          <GhostButton tone="danger" onClick={onDelete}>
+          <GhostButton
+            className="inline-flex items-center gap-1"
+            onClick={onEdit}
+            aria-label={`Edit row ${key}`}
+          >
+            <Pencil size={15} strokeWidth={1.9} aria-hidden="true" />
+            Edit
+          </GhostButton>
+          <GhostButton
+            className="inline-flex items-center gap-1"
+            tone="danger"
+            onClick={onDelete}
+            aria-label={`Delete row ${key}`}
+          >
+            <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" />
             Delete
           </GhostButton>
         </div>

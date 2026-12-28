@@ -71,8 +71,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/orders/bill", s.handleSetBillByNumber)
 	mux.HandleFunc("PUT /api/orders/{id}/bill", s.authed(s.handleSetBill))
 
-	// The billing partner's read-only namespace: the shared bill token, one
-	// company per call, never a login.
+	// The same two operations again, with no token at all, for a billing
+	// integration that cannot send a header. Same base URL, /api/public/ in front
+	// of the path, and nothing else differs: the company key in the query or the
+	// body is what scopes the call. These are the only routes in the service that
+	// ask for no credential, and they can be closed again by deleting these two
+	// lines.
+	mux.HandleFunc("GET /api/public/orders", s.handlePublicBillingOrders)
+	mux.HandleFunc("PUT /api/public/orders/bill", s.handlePublicSetBillByNumber)
 
 	mux.HandleFunc("GET /api/admin/orders", s.authed(s.handleAdminOrders))
 	mux.HandleFunc("GET /api/admin/users", s.authed(s.handleAdminListUsers))

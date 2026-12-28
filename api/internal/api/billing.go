@@ -24,6 +24,26 @@ func (s *Server) handleBillingOrders(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or wrong bill token")
 		return
 	}
+	s.billingOrdersRead(w, r)
+}
+
+// handlePublicBillingOrders is the same read with no token at all, for a
+// billing integration that cannot send a header:
+//
+//	GET /api/public/orders?companyKey=SHOP000001&date=2026-12-25
+//
+// Nothing else changes: the same filters, the same answer, the same company
+// key. The key is now the only thing that scopes the answer, so whoever knows a
+// shop's key can read that shop's orders. That is the trade the open route
+// makes, and it is why the token route is still there for callers that can send
+// one.
+func (s *Server) handlePublicBillingOrders(w http.ResponseWriter, r *http.Request) {
+	s.billingOrdersRead(w, r)
+}
+
+// billingOrdersRead is the read both routes share: the token route arrives here
+// once the token has matched, the public route straight from the router.
+func (s *Server) billingOrdersRead(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
 	// The company key is compared exactly as it is stored: "sharma" and

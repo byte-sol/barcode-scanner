@@ -2,7 +2,21 @@
 
 Base URL: `https://157.230.90.0.nip.io/retail`
 
-Both endpoints take one shared secret instead of a user login:
+Both operations exist twice, at the same base URL: once behind a shared secret,
+and once with no authentication at all. The paths differ only by `/public/`.
+
+| Operation | With the secret | Open, no header |
+| --- | --- | --- |
+| Read orders | `GET /api/orders` | `GET /api/public/orders` |
+| Write the bill on an order | `PUT /api/orders/bill` | `PUT /api/public/orders/bill` |
+
+The pair behaves identically: same filters, same body, same answer, same status
+codes. The two sections below each describe one operation and both of its paths.
+Pick the pair your software can use.
+
+## With the secret
+
+The token pair takes one shared secret instead of a user login:
 
 ```
 Authorization: Bearer <BILL_TOKEN>
@@ -13,6 +27,16 @@ the billing software's own configuration to match. Whoever holds it can read any
 company's orders by naming that company's key, so treat it as a shop-wide
 secret: never in a browser, never in a public repository, never in a chat
 message.
+
+## Open, with no token
+
+The `/api/public/` pair asks for no credential at all: no `Authorization`
+header, no login, nothing. It exists for a billing integration that cannot send
+a header. Since there is no secret, the company key is the only thing that says
+whose data a call is about, and anyone who knows a shop's key can read that
+shop's orders and write bills on them. That is the whole trade, so keep a key
+treated like a password, and use the token pair instead wherever the software
+can send a header.
 
 Every error comes back in one shape:
 
@@ -25,7 +49,8 @@ Every error comes back in one shape:
 ## 1. Read orders
 
 ```
-GET /api/orders
+GET /api/orders                  (with the secret)
+GET /api/public/orders           (open)
 ```
 
 ### Filters (query string)
@@ -54,6 +79,9 @@ Authorization: Bearer <your BILL_TOKEN>
 ```bash
 curl -H "Authorization: Bearer $BILL_TOKEN" \
   "https://157.230.90.0.nip.io/retail/api/orders?companyKey=SHOP000001&date=2026-12-26&billStatus=pending"
+
+# the same call with no header at all
+curl "https://157.230.90.0.nip.io/retail/api/public/orders?companyKey=SHOP000001&date=2026-12-26&billStatus=pending"
 ```
 
 ### Response 200
@@ -108,7 +136,7 @@ the customer's GST number, fifteen characters, or the empty string.
 | 400 | a date is not `YYYY-MM-DD` | `INVALID_DATE` |
 | 400 | `billStatus` is not pending/billed | `INVALID_BILL_STATUS` |
 | 400 | `orderNumber` is not a whole number above zero | `INVALID_ORDER_NUMBER` |
-| 401 | missing or wrong token | `UNAUTHENTICATED` |
+| 401 | missing or wrong token on the token route | `UNAUTHENTICATED` |
 | 500 | server side | `INTERNAL` |
 
 An unknown `companyKey` is not an error: it returns `200` with an empty `orders`
@@ -119,7 +147,8 @@ and `total: 0`.
 ## 2. Write the bill on an order
 
 ```
-PUT /api/orders/bill
+PUT /api/orders/bill             (with the secret)
+PUT /api/public/orders/bill      (open)
 ```
 
 ### Inputs (JSON body)
@@ -149,6 +178,11 @@ Content-Type: application/json
 ```bash
 curl -X PUT https://157.230.90.0.nip.io/retail/api/orders/bill \
   -H "Authorization: Bearer $BILL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"companyKey":"SHOP000001","orderNumber":2,"billNumber":"BL/2026/00021","billAmount":298.50}'
+
+# the same call with no header at all
+curl -X PUT https://157.230.90.0.nip.io/retail/api/public/orders/bill \
   -H "Content-Type: application/json" \
   -d '{"companyKey":"SHOP000001","orderNumber":2,"billNumber":"BL/2026/00021","billAmount":298.50}'
 ```
@@ -182,7 +216,7 @@ amount, which is how a bill is corrected.
 | 400 | `orderNumber` not a whole number above zero | `INVALID_ORDER_NUMBER` |
 | 400 | `billNumber` empty or over 64 characters | `INVALID_BILL` |
 | 400 | `billAmount` negative or not a number | `INVALID_BILL` |
-| 401 | missing or wrong token (checked before the body is read) | `UNAUTHENTICATED` |
+| 401 | missing or wrong token on the token route (checked before the body is read) | `UNAUTHENTICATED` |
 | 404 | unknown company, unknown order number, or an order of another company | `NOT_FOUND` |
 | 500 | server side | `INTERNAL` |
 
@@ -195,3 +229,19 @@ The shop's own app writes bills through `PUT /api/orders/{id}/bill`, which names
 the order by the id this service minted and takes a user's login instead of the
 shared secret. It answers with the same three fields. It is not for the billing
 software: use the company-and-order-number route above.
+
+---
+
+## Turning the open routes off
+
+The two open routes are the only ones in this service that ask for no
+credential. They are two lines in `api/internal/api/server.go`:
+
+```go
+mux.HandleFunc("GET /api/public/orders", s.handlePublicBillingOrders)
+mux.HandleFunc("PUT /api/public/orders/bill", s.handlePublicSetBillByNumber)
+```
+
+Deleting them, committing and pushing closes both: the deploy workflow rebuilds
+the container and the paths answer `404`. The token pair is untouched by that,
+and so is the shop's own app.

@@ -60,6 +60,26 @@ func (s *Server) handleSetBillByNumber(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "missing or wrong bill token")
 		return
 	}
+	s.setBillByShopNumber(w, r)
+}
+
+// handlePublicSetBillByNumber writes the same bill with no token at all, for a
+// billing integration that cannot send a header:
+//
+//	PUT /api/public/orders/bill
+//
+// The body, the checks and the answer are identical to the token route. What
+// the token used to establish - that the caller is this service's billing
+// partner - the company key now carries alone, so anyone who knows a shop's key
+// can write bills on that shop's orders. The app's own users are unaffected:
+// they still go through a login on PUT /api/orders/{id}/bill.
+func (s *Server) handlePublicSetBillByNumber(w http.ResponseWriter, r *http.Request) {
+	s.setBillByShopNumber(w, r)
+}
+
+// setBillByShopNumber is the write both routes share: the token route arrives
+// here once the token has matched, the public route straight from the router.
+func (s *Server) setBillByShopNumber(w http.ResponseWriter, r *http.Request) {
 	var req billByShopNumber
 	if err := decode(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "request body is not valid JSON")
